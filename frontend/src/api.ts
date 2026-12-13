@@ -1,0 +1,180 @@
+import { type CaseItem, type MessageItem, type RunResult, type EvalRow, type ChartData } from "./types";
+
+const BASE = import.meta.env.VITE_API_BASE || "";
+
+type RunBody = { case_id: string; method: string };
+
+export async function getCases(): Promise<{ cases: CaseItem[]; count: number }> {
+  const r = await fetch(`${BASE}/api/cases`);
+  if (!r.ok) throw new Error(`cases ${r.status}`);
+  return r.json();
+}
+
+export async function getMethods(): Promise<{ methods: string[] }> {
+  const r = await fetch(`${BASE}/api/methods`);
+  if (!r.ok) throw new Error(`methods ${r.status}`);
+  return r.json();
+}
+
+export async function runCase(body: RunBody): Promise<any> {
+  const r = await fetch(`${BASE}/api/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`run ${r.status}`);
+  return r.json();
+}
+
+export async function stopCase(): Promise<any> {
+  const r = await fetch(`${BASE}/api/stop`, { method: "POST" });
+  if (!r.ok) throw new Error(`stop ${r.status}`);
+  return r.json();
+}
+
+export async function getHealth(): Promise<any> {
+  const r = await fetch(`${BASE}/api/health`);
+  if (!r.ok) throw new Error(`health ${r.status}`);
+  return r.json();
+}
+
+export async function getMemory(): Promise<any> {
+  const r = await fetch(`${BASE}/api/memory`);
+  if (!r.ok) throw new Error(`memory ${r.status}`);
+  return r.json();
+}
+
+export async function getResults(): Promise<any> {
+  const r = await fetch(`${BASE}/api/results`);
+  if (!r.ok) throw new Error(`results ${r.status}`);
+  return r.json();
+}
+
+export async function getReport(sessionId: string): Promise<any> {
+  const r = await fetch(`${BASE}/api/report/${sessionId}`);
+  if (!r.ok) throw new Error(`report ${r.status}`);
+  return r.json();
+}
+
+export function connectSSE(onEvent: (ev: any) => void, onClose?: () => void) {
+  const es = new EventSource(`${BASE}/api/stream`);
+  es.onmessage = (e) => {
+    try { onEvent(JSON.parse(e.data)); } catch { onEvent({ raw: e.data }); }
+  };
+  es.onerror = () => { es.close(); onClose?.(); };
+  return es;
+}
+
+export { type CaseItem, type MessageItem, type RunResult, type EvalRow, type ChartData };
+
+// ---------------------------------------------------------------- 3D workbench integration
+export type SimulationRunResponse = {
+  metrics: Partial<import("./types").DiagnosticMetrics>;
+  traces: import("./types").TraceFeedEntry[];
+  reportMarkdown: string;
+  label: string;
+  confidence: number;
+  stopReason: string;
+  revisions: number;
+};
+
+export async function getTracker(): Promise<{ items: any[] }> {
+  const r = await fetch(`${BASE}/api/tracker`);
+  if (!r.ok) throw new Error(`tracker ${r.status}`);
+  return r.json();
+}
+
+const TRACE_AGENT: Record<string, import("./types").AgentId> = {
+  data: "data",
+  ml: "ml",
+  critic: "critic",
+  revision: "critic",
+};
+
+function traceAgentOf(kind: string): import("./types").AgentId {
+  if (kind in TRACE_AGENT) return TRACE_AGENT[kind]!;
+  return "diagnosis";
+}
+
+function agentLabelOf(id: import("./types").AgentId): string {
+  return `${id.charAt(0).toUpperCase()}${id.slice(1)} Agent`;
+}
+
+/**
+ * Runs one real case through the backend detection pipeline
+ * (POST /api/run) and maps the DiagnosisResult onto the workbench UI.
+ * `caseId` selects the case to diagnose; when omitted the first available
+ * case is used. Returns null when the backend is unreachable so the UI
+ * can fall back to its interactive demo episode.
+ */
+export async function triggerBackendRun(
+  method: string = "tot",
+  caseId?: string | null,
+): Promise<SimulationRunResponse | null> {
+  try {
+    const cases = await getCases();
+    if (!cases.cases.length) return null;
+    const target =
+      (caseId ? cases.cases.find((c) => c.case_id === caseId) : undefined) ??
+      cases.cases.find((c) => c.subject_id) ??
+      cases.cases[0];
+    if (!target) return null;
+    const diag = await runCase({ case_id: target.case_id, method });
+    const r = diag?.result;
+    if (!r || !r.label) return null;
+
+    const pd = r.label === "PD";
+    const cited = r.cited_values ?? {};
+    const jitter = typeof cited["MDVP:Jitter(%)"] === "number" ? (cited["MDVP:Jitter(%)"] as number) : 1.84;
+    const shimmer = typeof cited["MDVP:Shimmer"] === "number" ? (cited["MDVP:Shimmer"] as number) * 100 : 4.12;
+
+    const feed: import("./types").TraceFeedEntry[] = (r.trace ?? []).map((t: any, i: number) => {
+      const agentId = traceAgentOf(t.kind);
+      const secs = 2 + i * 6;
+      const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+      const ss = String(secs % 60).padStart(2, "0");
+      return {
+        id: `run-${i}`,
+        timestamp: `${mm}:${ss}`,
+        agentId,
+        agentLabel: agentLabelOf(agentId),
+        message: t.text,
+      };
+    });
+
+    const md = [
+      `# PARKINSON'S MAS // CLINICAL DIAGNOSTIC SUMMARY`,
+      ``,
+      `- **Case:** ${target.case_id} (subject ${target.subject_id})`,
+      `- **Prediction:** ${r.label} (confidence ${(r.confidence * 100).toFixed(1)}%)`,
+      `- **Reasoning:** ${method.toUpperCase()} - ${r.steps} step(s), ${r.calls} LLM call(s), ${r.tokens} token(s)`,
+      `- **Stop reason:** ${diag.stop_reason} | **Critic revisions:** ${diag.revisions}`,
+      `- **Critic:** ${diag.critic_approved ? 'APPROVED' : 'NOT APPROVED - answer delivered at revision limit, review issues before use'}`,
+      `- **Memory used:** ${(diag.memory_used ?? []).join(", ") || "none"}`,
+      `- **Cited biomarkers:** ${Object.entries(cited).map(([k, v]) => `${k}=${v}`).join(", ") || "none"}`,
+      ``,
+      `> Generated by the multi-agent pipeline. Decision-support prototype - not a medical device.`,
+    ].join("\n");
+
+    return {
+      metrics: {
+        patientId: target.subject_id || target.case_id,
+        riskProbability: pd ? r.confidence * 100 : (1 - r.confidence) * 100,
+        riskLabel: pd ? "POSITIVE BIOMARKER INDEX" : "NEGATIVE BIOMARKER INDEX",
+        riskSubtext: pd
+          ? `Acoustic signature consistent with PD - ${method.toUpperCase()} consensus`
+          : `No positive biomarker signature - ${method.toUpperCase()} consensus`,
+        jitterPct: Number(jitter.toFixed(2)),
+        shimmerPct: Number(shimmer.toFixed(2)),
+      },
+      traces: feed,
+      reportMarkdown: md,
+      label: r.label,
+      confidence: r.confidence,
+      stopReason: diag.stop_reason,
+      revisions: diag.revisions,
+    };
+  } catch {
+    return null;
+  }
+}

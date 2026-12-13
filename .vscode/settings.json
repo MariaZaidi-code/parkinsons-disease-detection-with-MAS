@@ -1,0 +1,15 @@
+{
+  "python.terminal.activateEnvironment": true,
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/__pycache__/**": true,
+    "**/.pytest_cache/**": true,
+    "**/frontend/dist/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/frontend/dist": true,
+    "**/__pycache__": true,
+    "**/.pytest_cache": true
+  }
+}

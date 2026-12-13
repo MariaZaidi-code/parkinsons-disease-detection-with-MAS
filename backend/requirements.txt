@@ -1,0 +1,16 @@
+# parkinsons-mas backend dependencies
+# Version ranges: installs on Python 3.11–3.13 (the old exact pins did not).
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+pydantic>=2.9,<3
+pandas>=2.2,<3
+numpy>=1.26,<3
+scikit-learn>=1.5,<2
+xgboost>=2.1,<4
+joblib>=1.4,<2
+chromadb>=0.5,<2
+ucimlrepo>=0.0.7
+pytest>=8.3,<10
+httpx>=0.27,<1
+python-dotenv>=1.0,<2
+matplotlib>=3.9,<4

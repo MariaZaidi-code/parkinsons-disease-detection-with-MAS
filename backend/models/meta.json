@@ -1,0 +1,289 @@
+{
+  "data_source": "vendored UCI CSV (data/parkinsons.csv)",
+  "threshold": 0.3,
+  "train_subjects": [
+    "phon_R01_S25",
+    "phon_R01_S20",
+    "phon_R01_S16",
+    "phon_R01_S35",
+    "phon_R01_S02",
+    "phon_R01_S26",
+    "phon_R01_S08",
+    "phon_R01_S50",
+    "phon_R01_S07",
+    "phon_R01_S10",
+    "phon_R01_S24",
+    "phon_R01_S32",
+    "phon_R01_S44",
+    "phon_R01_S27",
+    "phon_R01_S31",
+    "phon_R01_S49",
+    "phon_R01_S43",
+    "phon_R01_S34",
+    "phon_R01_S22",
+    "phon_R01_S01",
+    "phon_R01_S06",
+    "phon_R01_S19"
+  ],
+  "test_subjects": [
+    "phon_R01_S39",
+    "phon_R01_S33",
+    "phon_R01_S17",
+    "phon_R01_S13",
+    "phon_R01_S05",
+    "phon_R01_S37",
+    "phon_R01_S21",
+    "phon_R01_S04",
+    "phon_R01_S42",
+    "phon_R01_S18"
+  ],
+  "ranges": {
+    "MDVP:Fo(Hz)": {
+      "healthy": [
+        110.739,
+        252.455
+      ],
+      "pd": [
+        88.333,
+        223.361
+      ]
+    },
+    "MDVP:Fhi(Hz)": {
+      "healthy": [
+        113.597,
+        592.03
+      ],
+      "pd": [
+        102.145,
+        588.518
+      ]
+    },
+    "MDVP:Flo(Hz)": {
+      "healthy": [
+        74.287,
+        232.483
+      ],
+      "pd": [
+        66.157,
+        199.02
+      ]
+    },
+    "MDVP:Jitter(%)": {
+      "healthy": [
+        0.00178,
+        0.0136
+      ],
+      "pd": [
+        0.00168,
+        0.03316
+      ]
+    },
+    "MDVP:Jitter(Abs)": {
+      "healthy": [
+        7e-06,
+        8e-05
+      ],
+      "pd": [
+        1e-05,
+        0.00026
+      ]
+    },
+    "MDVP:RAP": {
+      "healthy": [
+        0.00092,
+        0.00624
+      ],
+      "pd": [
+        0.00068,
+        0.02144
+      ]
+    },
+    "MDVP:PPQ": {
+      "healthy": [
+        0.00106,
+        0.00564
+      ],
+      "pd": [
+        0.00092,
+        0.01958
+      ]
+    },
+    "Jitter:DDP": {
+      "healthy": [
+        0.00276,
+        0.01873
+      ],
+      "pd": [
+        0.00204,
+        0.06433
+      ]
+    },
+    "MDVP:Shimmer": {
+      "healthy": [
+        0.00954,
+        0.04087
+      ],
+      "pd": [
+        0.01022,
+        0.11908
+      ]
+    },
+    "MDVP:Shimmer(dB)": {
+      "healthy": [
+        0.085,
+        0.405
+      ],
+      "pd": [
+        0.09,
+        1.302
+      ]
+    },
+    "Shimmer:APQ3": {
+      "healthy": [
+        0.00468,
+        0.02336
+      ],
+      "pd": [
+        0.00455,
+        0.05647
+      ]
+    },
+    "Shimmer:APQ5": {
+      "healthy": [
+        0.00606,
+        0.02498
+      ],
+      "pd": [
+        0.0057,
+        0.0794
+      ]
+    },
+    "MDVP:APQ": {
+      "healthy": [
+        0.00719,
+        0.02745
+      ],
+      "pd": [
+        0.00811,
+        0.13778
+      ]
+    },
+    "Shimmer:DDA": {
+      "healthy": [
+        0.01403,
+        0.07008
+      ],
+      "pd": [
+        0.01364,
+        0.16942
+      ]
+    },
+    "NHR": {
+      "healthy": [
+        0.00065,
+        0.10715
+      ],
+      "pd": [
+        0.00231,
+        0.31482
+      ]
+    },
+    "HNR": {
+      "healthy": [
+        17.883,
+        33.047
+      ],
+      "pd": [
+        8.441,
+        29.928
+      ]
+    },
+    "RPDE": {
+      "healthy": [
+        0.305062,
+        0.663842
+      ],
+      "pd": [
+        0.263654,
+        0.677131
+      ]
+    },
+    "DFA": {
+      "healthy": [
+        0.631653,
+        0.776158
+      ],
+      "pd": [
+        0.574282,
+        0.825288
+      ]
+    },
+    "spread1": {
+      "healthy": [
+        -7.964984,
+        -5.198864
+      ],
+      "pd": [
+        -7.120925,
+        -2.434031
+      ]
+    },
+    "spread2": {
+      "healthy": [
+        0.091608,
+        0.229298
+      ],
+      "pd": [
+        0.063412,
+        0.450493
+      ]
+    },
+    "D2": {
+      "healthy": [
+        1.423287,
+        2.784312
+      ],
+      "pd": [
+        1.765957,
+        3.413649
+      ]
+    },
+    "PPE": {
+      "healthy": [
+        0.044539,
+        0.252404
+      ],
+      "pd": [
+        0.093193,
+        0.527367
+      ]
+    }
+  },
+  "holdout_test": {
+    "accuracy": 0.819672131147541,
+    "balanced_accuracy": 0.6944444444444444,
+    "mcc": 0.5564807111598784,
+    "recall_pd": 1.0,
+    "recall_healthy": 0.3888888888888889,
+    "f1": 0.8865979381443299,
+    "roc_auc": 0.9547803617571059,
+    "confusion_matrix": [
+      [
+        7,
+        11
+      ],
+      [
+        0,
+        43
+      ]
+    ],
+    "threshold": 0.3,
+    "n_train_subjects": 22,
+    "n_test_subjects": 10,
+    "n_train_recordings": 134,
+    "n_test_recordings": 61
+  },
+  "tuned_on": "train subjects only (inner subject-grouped CV)",
+  "evaluated_on": "held-out test subjects only",
+  "created": "2026-12-13T06:31:11.912693+00:00"
+}
