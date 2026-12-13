@@ -1,0 +1,7 @@
+"""Shared pytest setup: make the backend package importable from tests."""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
