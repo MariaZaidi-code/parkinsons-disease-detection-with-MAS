@@ -536,7 +536,7 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
   }, []);
 
   return (
-    <div className="relative flex-1 w-full h-full overflow-hidden rounded-xl border border-slate-800 bg-[#090D16]">
+    <div className="relative flex-1 w-full h-full overflow-hidden rounded-xl border border-slate-200 shadow-sm bg-[#090D16]">
       {/* WebGL Canvas Container */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
@@ -563,20 +563,24 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
             }}
             onClick={() => onSelectAgent(agent.id)}
             style={{ borderColor: agent.colorHex }}
-            className={`pointer-events-auto cursor-pointer select-none absolute top-0 left-0 px-2.5 py-1 rounded-md border backdrop-blur-md transition-shadow ${
+            className={`pointer-events-auto cursor-pointer select-none absolute top-0 left-0 px-2.5 py-1 rounded-lg border shadow-sm backdrop-blur-md transition ${
               isSelected
-                ? 'bg-slate-900/95 shadow-lg scale-105'
-                : 'bg-slate-950/80 opacity-90 hover:opacity-100'
+                ? 'bg-white scale-105'
+                : 'bg-white/90 opacity-90 hover:opacity-100'
             }`}
           >
-            <div className="text-[10px] font-bold tracking-wider text-slate-100">
-              {agent.botName}
+            <div className="text-[11px] font-semibold text-slate-800 leading-tight">
+              {agent.title.charAt(0) + agent.title.slice(1).toLowerCase()}
             </div>
             <div
-              className="text-[9px] font-mono uppercase tracking-widest"
+              className="text-[10px] leading-tight"
               style={{ color: agent.colorHex }}
             >
-              // {agent.status}
+              {agent.status === 'READY'
+                ? 'Ready'
+                : agent.status === 'ACTIVE'
+                  ? 'Working'
+                  : 'Waiting'}
             </div>
           </div>
         );
@@ -589,7 +593,7 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
           className="absolute bottom-20 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-pointer group z-20"
         >
           <svg
-            className="w-8 h-8 text-cyan-300 mb-1 animate-bounce"
+            className="w-8 h-8 text-teal-700 mb-1 animate-bounce"
             viewBox="0 0 36 36"
             fill="none"
             stroke="currentColor"
@@ -597,46 +601,46 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
           >
             <path d="M18 30 C16 20, 20 14, 24 6 M24 6 L17 9 M24 6 L27 13" strokeLinecap="round" />
           </svg>
-          <div className="px-4 py-2 rounded-lg bg-slate-950/85 border border-cyan-400/50 shadow-[0_0_25px_rgba(0,229,255,0.25)] group-hover:border-cyan-300 transition text-center">
-            <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-white">
-              <Play className="w-3.5 h-3.5 text-cyan-400 fill-cyan-400" />
-              CLICK TO RUN SIMULATION
+          <div className="px-4 py-2.5 rounded-lg bg-white/95 border border-slate-200 shadow-md group-hover:border-teal-600 transition text-center">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <Play className="w-3.5 h-3.5 text-teal-700 fill-teal-700" />
+              Click to run the simulation
             </div>
-            <div className="text-[10px] font-mono text-cyan-300/80 tracking-wider mt-0.5">
-              // INTERACTION MODE ACTIVE
+            <div className="text-[11px] text-teal-700 mt-0.5">
+              The team is ready when you are
             </div>
           </div>
         </div>
       )}
 
       {/* Bottom Simulation Controls & Camera Presets Bar */}
-      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950/90 border border-slate-800/90 backdrop-blur-md z-20">
+      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/95 border border-slate-200 shadow-sm backdrop-blur-md z-20">
         {/* Playback & Speed */}
         <div className="flex items-center gap-2">
           <button
             onClick={onTogglePlay}
-            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 transition"
+            className="p-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition"
             title={isPlaying ? 'Pause' : 'Play'}
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           </button>
           <button
             onClick={onStartSimulation}
-            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
             title="Restart Episode"
           >
             <FastForward className="w-3.5 h-3.5" />
           </button>
 
-          <div className="flex items-center gap-1 ml-2 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
+          <div className="flex items-center gap-1 ml-1 bg-slate-100 px-1 py-0.5 rounded-lg border border-slate-200">
             {[1, 2, 4].map((s) => (
               <button
                 key={s}
                 onClick={() => onChangeSpeed(s)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
+                className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition ${
                   speed === s
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-teal-700 text-white'
+                    : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 {s}x
@@ -649,19 +653,19 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
         <div className="flex items-center gap-1.5">
           {(
             [
-              { id: 'isometric', label: 'Isometric View' },
-              { id: 'topdown', label: 'Top-Down 2D' },
-              { id: 'focus', label: 'Agent Focus' },
-              { id: 'trace', label: 'Trace View' },
+              { id: 'isometric', label: 'Isometric' },
+              { id: 'topdown', label: 'Top view' },
+              { id: 'focus', label: 'Focus agent' },
+              { id: 'trace', label: 'Trace view' },
             ] as { id: CameraPreset; label: string }[]
           ).map((mode) => (
             <button
               key={mode.id}
               onClick={() => onChangePreset(mode.id)}
-              className={`px-2.5 py-1 rounded text-[11px] font-medium transition ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition border ${
                 cameraPreset === mode.id
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 shadow-[0_0_10px_rgba(0,229,255,0.2)]'
-                  : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
               }`}
             >
               {mode.label}
@@ -673,7 +677,7 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             onClick={onToggleMute}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
+            className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-teal-700 transition"
             title="Toggle Audio Feedback"
           >
             {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
@@ -683,21 +687,21 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
               onSelectAgent(null);
               onChangePreset('isometric');
             }}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
+            className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-teal-700 transition"
             title="Reset Camera"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => onChangePreset('topdown')}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
+            className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-teal-700 transition"
             title="Compass / Top View"
           >
             <Compass className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => onChangePreset('isometric')}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
+            className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-teal-700 transition"
             title="Fit Workspace"
           >
             <Maximize2 className="w-3.5 h-3.5" />

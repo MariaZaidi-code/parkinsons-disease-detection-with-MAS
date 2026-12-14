@@ -2,8 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
-html { scroll-behavior: smooth; }
-body { @apply bg-[#080C14] text-slate-100; }
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-[#F4F5F7] text-slate-800 antialiased;
+  font-family:
+    Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Slim, neutral scrollbars that match the light theme. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD5E1 transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
 
 .sr-only-custom {
   position: absolute;

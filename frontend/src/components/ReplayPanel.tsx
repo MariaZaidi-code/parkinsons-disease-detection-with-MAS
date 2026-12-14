@@ -39,27 +39,24 @@ export default function ReplayPanel() {
   };
 
   return (
-    <div className="rounded-xl bg-[#0E1422] border border-slate-800/90 p-4">
+    <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-5">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase flex items-center gap-2">
-          <FileText className="w-3.5 h-3.5" /> Reflection reports
+        <span className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <FileText className="w-4 h-4 text-slate-400" /> Past reports
         </span>
         <button
           onClick={load}
-          className="flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300 hover:border-cyan-400/50 transition"
+          className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-50 transition"
           title="Refresh session list"
         >
-          <RefreshCw className="w-3 h-3" /> refresh
+          <RefreshCw className="w-3 h-3" /> Refresh
         </button>
       </div>
 
       {sessions.length === 0 && !err && (
-        <div className="text-xs text-slate-500 leading-relaxed">
-          No reports yet. Reports are written on demand from the recorded logs
-          only (no LLM) — call{" "}
-          <span className="font-mono text-slate-400">GET /api/report/&lt;session&gt;</span>{" "}
-          or run the demo (<span className="font-mono text-slate-400">python -m app.demo</span>)
-          to create one. They then appear here for replay.
+        <div className="text-sm text-slate-500 leading-relaxed">
+          No saved reports yet. Run a case and open its summary report —
+          it will appear here so you can replay it later.
         </div>
       )}
 
@@ -70,10 +67,10 @@ export default function ReplayPanel() {
               key={s.session_id}
               onClick={() => open(s.session_id)}
               disabled={busy}
-              className={`px-2.5 py-1 rounded text-[11px] font-mono transition disabled:opacity-50 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-50 border ${
                 selected === s.session_id
-                  ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/50"
-                  : "bg-slate-950 text-slate-300 border border-slate-700 hover:border-slate-500"
+                  ? "bg-teal-700 text-white border-teal-700"
+                  : "bg-white text-slate-600 border-slate-300 hover:border-slate-400"
               }`}
               title={new Date(s.mtime * 1000).toLocaleString()}
             >
@@ -83,14 +80,14 @@ export default function ReplayPanel() {
         </div>
       )}
 
-      {busy && <div className="text-xs text-slate-500 font-mono">loading report…</div>}
+      {busy && <div className="text-xs text-slate-500">Loading report…</div>}
       {err && (
-        <div className="text-xs text-rose-300 flex items-center gap-1.5">
+        <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5" /> {err}
         </div>
       )}
       {!busy && content && (
-        <pre className="text-xs font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3 overflow-auto max-h-96 leading-relaxed whitespace-pre-wrap break-words">
+        <pre className="text-[13px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 overflow-auto max-h-96 leading-relaxed whitespace-pre-wrap break-words">
           {content}
         </pre>
       )}

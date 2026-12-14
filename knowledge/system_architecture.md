@@ -13,6 +13,20 @@ through a message bus (`core/message_bus.py`) and shared state
 (`core/shared_state.py`); a `CancelToken` can stop any loop when the user
 presses stop.
 
+## How the system decides
+
+The system decides by combining three things. First, a learned model
+compares the voice features with patterns it learned from past cases and
+suggests whether the voice looks more like Parkinson's voices or healthy
+voices. Then a reasoning step weighs the actual evidence feature by
+feature, considering the Parkinson's possibility, the healthy possibility,
+and being unsure, before settling on an answer. Finally, a checker
+verifies that the features quoted in the answer really match the case and
+that the answer fits the evidence; if anything does not line up, the
+answer is revised. The final answer says what the system leans toward and
+how sure it feels, described in plain words. It is a screening opinion
+from a teaching prototype, never a medical diagnosis.
+
 ## Tree-of-Thought: how it decides and when it stops
 
 Tree-of-Thought (ToT) does not search to a maximum depth. It runs exactly

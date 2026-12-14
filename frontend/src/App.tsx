@@ -7,7 +7,6 @@ import {
   FileText,
   CheckCircle2,
   Download,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -47,6 +46,21 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
+const TAB_LABELS: Record<Tab, string> = {
+  'Simulation Map': 'Overview',
+  'Multi-Agent Bus': 'Team Activity',
+  'Reasoning Logs': 'Timeline',
+  'Memory & Replay': 'Memory',
+  'Ask & Explain': 'Ask',
+  'Evaluation Reports': 'Evaluation',
+};
+
+const AGENT_STATUS_LABEL: Record<string, string> = {
+  IDLE: 'Waiting',
+  ACTIVE: 'Working',
+  READY: 'Ready',
+};
+
 const INITIAL_AGENTS: AgentInfo[] = [
   {
     id: 'data',
@@ -56,7 +70,7 @@ const INITIAL_AGENTS: AgentInfo[] = [
     status: 'IDLE',
     progress: 0,
     colorHex: '#00E5FF',
-    accentClass: 'border-cyan-500/50 shadow-cyan-500/10',
+    accentClass: 'border-slate-300',
     metricSummary: 'Voice recording library',
   },
   {
@@ -370,11 +384,11 @@ export function App() {
   };
 
   const traceBorderColor: Record<AgentId, string> = {
-    data: 'border-l-cyan-400',
-    ml: 'border-l-pink-500',
-    diagnosis: 'border-l-violet-500',
-    critic: 'border-l-amber-400',
-    reporter: 'border-l-emerald-400',
+    data: 'border-l-teal-600',
+    ml: 'border-l-rose-500',
+    diagnosis: 'border-l-violet-600',
+    critic: 'border-l-amber-600',
+    reporter: 'border-l-emerald-600',
   };
 
   // Circular Gauge SVG Math
@@ -392,142 +406,136 @@ export function App() {
     : feed;
 
   return (
-    <div className="min-h-screen h-screen flex flex-col bg-[#080C14] text-slate-100 font-sans overflow-hidden select-none">
+    <div className="min-h-screen h-screen flex flex-col bg-[#F4F5F7] text-slate-800 font-sans overflow-hidden">
       {/* TOP HEADER BAR */}
-      <header className="h-14 px-4 border-b border-slate-800/90 bg-[#0B101B] flex items-center justify-between gap-4 shrink-0">
-        {/* Brand Title */}
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500/20 to-violet-600/30 border border-cyan-400/40 flex items-center justify-center shadow-[0_0_15px_rgba(0,229,255,0.2)]">
-            <Activity className="w-4 h-4 text-cyan-300" />
+      <header className="px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
+        {/* Title */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-teal-700 flex items-center justify-center shrink-0">
+            <Activity className="w-4 h-4 text-white" />
           </div>
-          <div>
-            <div className="text-sm font-bold tracking-wide text-white flex items-center gap-2">
-              PARKINSON&apos;S MAS <span className="text-cyan-400">//</span>
-              <span className="text-slate-300 font-normal text-xs hidden sm:inline">
-                Multi-Agent Voice Biomarker Simulation
-              </span>
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold text-slate-900 leading-tight">
+              Parkinson&apos;s Screening
+            </div>
+            <div className="text-xs text-slate-500 leading-tight hidden sm:block">
+              Multi-agent voice screening · teaching prototype
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2 ml-3 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300">
+          <div className="hidden lg:flex items-center gap-2 ml-3 text-xs text-slate-600">
             <span
               className={`w-2 h-2 rounded-full ${
                 backendOnline === false
-                  ? 'bg-rose-400'
+                  ? 'bg-rose-500'
                   : activeAgents > 0
-                    ? 'bg-emerald-400 animate-pulse'
-                    : 'bg-slate-500'
+                    ? 'bg-teal-600 animate-pulse'
+                    : 'bg-slate-300'
               }`}
             />
             {backendOnline === false
-              ? 'BACKEND OFFLINE'
+              ? 'Server offline'
               : activeAgents > 0
-                ? `RUNNING // ${activeAgents} ACTIVE AGENTS`
-                : 'IDLE // PICK A CASE & RUN'}
+                ? 'Running'
+                : 'Ready — pick a case and run'}
           </div>
-          {backendOnline === false ? (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-rose-950/60 border border-rose-500/40 text-[10px] font-mono text-rose-300">
-              API OFFLINE
-            </div>
-          ) : mock ? (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-amber-950/60 border border-amber-500/40 text-[10px] font-mono text-amber-300">
-              LLM: MOCK (no API key)
-            </div>
-          ) : (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
-              LLM: GEMINI LIVE
+          {backendOnline !== false && (
+            <div
+              className={`hidden md:flex items-center px-2.5 py-1 rounded-full border text-[11px] ${
+                mock
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {mock ? 'Library mode' : 'AI live'}
             </div>
           )}
         </div>
 
-        {/* Center Navigation Tabs */}
-        <nav className="hidden xl:flex items-center gap-5 h-full">
+        {/* Navigation Tabs */}
+        <nav className="hidden xl:flex items-center gap-1 h-full">
           {TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`h-full flex items-center text-xs font-medium border-b-2 transition ${
+              className={`h-full px-3 flex items-center text-[13px] font-medium border-b-2 transition ${
                 activeTab === tab
-                  ? 'border-cyan-400 text-cyan-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
+                  ? 'border-teal-700 text-teal-800'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
               }`}
             >
-              {tab}
+              {TAB_LABELS[tab]}
             </button>
           ))}
         </nav>
 
-        {/* Connection status */}
-        <div className="flex items-center gap-2 text-[11px]">
+        {/* Connection status, case picker and run */}
+        <div className="flex items-center gap-2.5 text-xs shrink-0">
           <span
-            className={`px-2.5 py-1 rounded-full border ${
+            className={`hidden md:inline-flex px-2.5 py-1 rounded-full border ${
               backendOnline
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                : 'bg-slate-900 border-slate-700 text-slate-400'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-slate-50 border-slate-200 text-slate-500'
             }`}
           >
             {backendOnline == null ? 'Connecting…' : backendOnline ? 'Connected' : 'Offline'}
           </span>
           {caseOptions.length > 0 ? (
-            <label className="flex items-center gap-1.5 px-2 py-1 rounded bg-violet-950/60 border border-violet-500/40 text-[11px] font-mono text-violet-300">
-              <span className="text-violet-400/80">CASE</span>
+            <label className="flex items-center gap-2 text-slate-600">
+              <span className="hidden sm:inline font-medium">Case</span>
               <select
                 value={selectedCaseId ?? ''}
                 onChange={(e) => setSelectedCaseId(e.target.value || null)}
-                className="bg-transparent text-violet-200 outline-none cursor-pointer max-w-[11rem] truncate"
-                title="Select the case the pipeline will diagnose (gold label hidden until after the run)"
+                className="bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800 outline-none cursor-pointer max-w-[11rem] truncate focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
+                title="Select the case the pipeline will screen (the known answer stays hidden until after the run)"
               >
                 {caseOptions.map((c) => (
-                  <option key={c.case_id} value={c.case_id} className="bg-slate-900 text-slate-200">
+                  <option key={c.case_id} value={c.case_id} className="bg-white text-slate-800">
                     {c.case_id}
                   </option>
                 ))}
               </select>
             </label>
           ) : (
-            <span className="px-2 py-1 rounded bg-violet-950/60 border border-violet-500/30 text-[11px] font-mono text-violet-300">
-              {backendOnline === false ? 'NO CASES (API offline)' : 'LOADING CASES…'}
+            <span className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-500">
+              {backendOnline === false ? 'No cases (server offline)' : 'Loading cases…'}
             </span>
           )}
           <button
             onClick={handleStartSimulation}
             disabled={running || !selectedCaseId}
-            className={`px-3 py-1 rounded text-[11px] font-bold tracking-wider transition disabled:opacity-40 disabled:cursor-not-allowed ${
-              running
-                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
-                : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/30'
-            }`}
-            title="Run the multi-agent pipeline on the selected case"
+            className="px-4 py-2 rounded-lg text-[13px] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
+            title="Run the screening pipeline on the selected case"
           >
-            {running ? 'RUNNING…' : 'RUN'}
+            {running ? 'Running…' : 'Run'}
           </button>
         </div>
       </header>
 
       {/* Mobile tab strip */}
-      <div className="xl:hidden flex items-center gap-1 px-2 py-1.5 border-b border-slate-800 bg-[#0B101B] overflow-x-auto shrink-0">
+      <div className="xl:hidden flex items-center gap-1 px-3 py-2 border-b border-slate-200 bg-white overflow-x-auto shrink-0">
         {TABS.map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-2.5 py-1 rounded text-[11px] whitespace-nowrap transition ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
               activeTab === tab
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/40'
-                : 'text-slate-400 border border-transparent hover:text-slate-200'
+                ? 'bg-teal-700 text-white'
+                : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            {tab}
+            {TAB_LABELS[tab]}
           </button>
         ))}
       </div>
 
       {activeTab === 'Simulation Map' && (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
-          {/* LEFT SIDEBAR: AGENT SWARM STATUS & ACTIVITY */}
+        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-hidden">
+          {/* Left column: the team */}
           <section className="lg:col-span-3 flex flex-col gap-2.5 overflow-y-auto pr-0.5">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 flex items-center justify-between">
-              <span>Agent Swarm Status &amp; Activity</span>
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="px-1">
+              <div className="text-sm font-semibold text-slate-900">The team</div>
+              <div className="text-xs text-slate-500">Five agents, each with one job. Click an agent to focus it.</div>
             </div>
 
             {agents.map((agent) => {
@@ -541,51 +549,51 @@ export function App() {
                     // moves the camera (camera motion is explicit only).
                     setSelectedAgentId(agent.id);
                   }}
-                  className={`p-3 rounded-xl bg-[#0E1422]/90 border transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-xl bg-white border shadow-sm transition cursor-pointer ${
                     isSelected
-                      ? 'border-cyan-400 ring-1 ring-cyan-400/40 bg-slate-900'
+                      ? 'border-teal-600 ring-1 ring-teal-600/30'
                       : isCurrent
-                        ? `${agent.accentClass} shadow-lg`
-                        : 'border-slate-800/90 hover:border-slate-700'
+                        ? 'border-slate-300'
+                        : 'border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-950 border"
-                        style={{ borderColor: `${agent.colorHex}55` }}
-                      >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-slate-50 border border-slate-200 shrink-0">
                         {renderAgentIcon(agent.id, agent.colorHex)}
                       </div>
                       <div>
-                        <div className="text-xs font-bold tracking-wide text-white">
-                          {agent.title}
+                        <div className="text-[13px] font-semibold text-slate-900 leading-tight">
+                          {agent.title.charAt(0) + agent.title.slice(1).toLowerCase()}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400">
+                        <div className="text-[11px] text-slate-500 leading-tight">
                           {agent.metricSummary}
                         </div>
                       </div>
                     </div>
                     <span
-                      className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border"
-                      style={{ color: agent.colorHex, borderColor: `${agent.colorHex}44` }}
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                        agent.status === 'READY'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : agent.status === 'ACTIVE'
+                            ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                            : 'bg-slate-50 text-slate-500 border border-slate-200'
+                      }`}
                     >
-                      {agent.status}
+                      {AGENT_STATUS_LABEL[agent.status] ?? agent.status}
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-slate-300 leading-snug mb-2">
+                  <p className="text-xs text-slate-600 leading-relaxed mb-2.5">
                     {agent.roleSubtitle}
                   </p>
 
-                  {/* Glowing Progress Bar */}
-                  <div className="w-full h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-500"
                       style={{
                         width: `${agent.progress}%`,
                         backgroundColor: agent.colorHex,
-                        boxShadow: `0 0 10px ${agent.colorHex}`,
                       }}
                     />
                   </div>
@@ -594,16 +602,17 @@ export function App() {
             })}
           </section>
 
-          {/* CENTER VIEWPORT: 3D / 2.5D AGENT SIMULATION WORKSPACE */}
+          {/* Centre: agent simulation */}
           <section className="lg:col-span-6 flex flex-col gap-2.5 overflow-hidden">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                3D / 2.5D Agent Simulation Workspace — Active Episode
-              </span>
-              <span className="text-[10px] font-mono text-cyan-400">
+            <div className="flex items-end justify-between px-1">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Agent simulation</div>
+                <div className="text-xs text-slate-500">Drag to look around. Click an agent to focus it.</div>
+              </div>
+              <span className="text-[11px] text-slate-500">
                 {selectedAgentId
-                  ? `FOCUS: ${selectedAgentId.toUpperCase()}_BOT`
-                  : 'ORBIT: FREE'}
+                  ? `Focused: ${AGENT_LABELS[selectedAgentId]}`
+                  : 'Free view'}
               </span>
             </div>
 
@@ -628,55 +637,48 @@ export function App() {
               onToggleMute={() => setIsMuted((m) => !m)}
             />
 
-            {/* Bottom Requirement & Guardrail Checklist Strip */}
-            <div className="px-3 py-2 rounded-xl bg-[#0E1422] border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 min-h-[38px]">
+            {/* Requirement checklist strip */}
+            <div className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2 min-h-[38px]">
               {requirements.length === 0 ? (
-                <span className="text-[11px] text-slate-500 font-mono">
+                <span className="text-xs text-slate-500">
                   {running
-                    ? 'PIPELINE RUNNING — waiting for agent events…'
-                    : 'Requirement gate — start the backend (uvicorn) to load live status'}
+                    ? 'Working — waiting for the team…'
+                    : 'Start the server to load the live checklist'}
                 </span>
               ) : (
                 requirements.map((req) => (
-                  <div key={req.id} className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <div key={req.id} className="flex items-center gap-1.5 text-xs text-slate-600">
                     {req.passed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     ) : (
-                      <span className="w-3.5 h-3.5 rounded-full border border-amber-400/70 shrink-0 inline-block" />
+                      <span className="w-3.5 h-3.5 rounded-full border border-amber-500 shrink-0 inline-block" />
                     )}
-                    <span className={req.passed ? '' : 'text-amber-200/90'}>{req.label}</span>
+                    <span className={req.passed ? '' : 'text-amber-700'}>{req.label}</span>
                   </div>
                 ))
               )}
             </div>
           </section>
 
-          {/* RIGHT SIDEBAR: DIAGNOSTIC METRICS & REAL-TIME TRACE */}
+          {/* Right column: result */}
           <section className="lg:col-span-3 flex flex-col gap-2.5 overflow-y-auto pl-0.5">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
-              Diagnostic Metrics &amp; Real-Time Trace
+            <div className="px-1">
+              <div className="text-sm font-semibold text-slate-900">Result</div>
+              <div className="text-xs text-slate-500">What the team concluded, in plain words.</div>
             </div>
 
-            {/* Risk Gauge & Acoustic Telemetry Card */}
-            <div className="p-3.5 rounded-xl bg-[#0E1422] border border-slate-800/90">
+            <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
               <div className="flex items-center gap-4">
-                {/* SVG Gradient Arc Gauge */}
-                <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
+                {/* Soft confidence ring */}
+                <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
                   <svg className="w-full h-full -rotate-[225deg]" viewBox="0 0 128 128">
-                    <defs>
-                      <linearGradient id="riskGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#00E5FF" />
-                        <stop offset="55%" stopColor="#F59E0B" />
-                        <stop offset="100%" stopColor="#F43F5E" />
-                      </linearGradient>
-                    </defs>
                     <circle
                       cx="64"
                       cy="64"
                       r={radius}
                       fill="none"
-                      stroke="#1E293B"
-                      strokeWidth="10"
+                      stroke="#E2E8F0"
+                      strokeWidth="9"
                       strokeDasharray={strokeDasharray}
                       strokeLinecap="round"
                     />
@@ -685,39 +687,39 @@ export function App() {
                       cy="64"
                       r={radius}
                       fill="none"
-                      stroke="url(#riskGrad)"
-                      strokeWidth="10"
+                      stroke="#0F766E"
+                      strokeWidth="9"
                       strokeDasharray={`${filledLength} ${circumference}`}
                       strokeLinecap="round"
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
-                    <span className="text-sm font-extrabold text-white leading-tight">
+                    <span className="text-[13px] font-semibold text-slate-900 leading-tight">
                       {certaintyWords(metrics.riskProbability)}
                     </span>
-                    <span className="text-[8px] font-mono text-slate-400 mt-0.5">
-                      {metrics.riskProbability != null ? 'HOW SURE' : 'NO RUN YET'}
+                    <span className="text-[10px] text-slate-400 mt-0.5">
+                      {metrics.riskProbability != null ? 'Confidence' : 'No run yet'}
                     </span>
                   </div>
                 </div>
 
-                <div>
-                  <div className="text-xs font-bold tracking-wide text-white">
+                <div className="min-w-0">
+                  <div className="text-[15px] font-semibold text-slate-900 leading-snug">
                     {metrics.riskLabel}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-1 leading-snug">
+                  <div className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {metrics.riskSubtext}
                   </div>
                 </div>
               </div>
 
               {/* Voice features behind the answer — names only, no measurements */}
-              <div className="mt-3">
-                <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                <div className="text-xs font-semibold text-slate-700 mb-2">
                   Voice features behind this answer
                 </div>
                 {citedEntries.length === 0 ? (
-                  <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-500 leading-snug">
+                  <div className="text-xs text-slate-500 leading-relaxed">
                     Run a case to see which voice features mattered.
                   </div>
                 ) : (
@@ -725,7 +727,7 @@ export function App() {
                     {citedEntries.map(([k]) => (
                       <span
                         key={k}
-                        className="px-2 py-1 rounded-full bg-cyan-950/50 border border-cyan-500/30 text-[11px] text-cyan-200"
+                        className="px-2.5 py-1 rounded-full bg-teal-50 border border-teal-100 text-[11px] text-teal-800"
                       >
                         {humanizeFeature(k)}
                       </span>
@@ -736,58 +738,57 @@ export function App() {
             </div>
 
             {/* Reasoning trace */}
-            <div className="flex-1 p-3 rounded-xl bg-[#0E1422] border border-slate-800/90 flex flex-col min-h-[180px] overflow-hidden">
-              <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2 flex items-center justify-between">
-                <span>Reasoning trace</span>
+            <div className="flex-1 p-3.5 rounded-xl bg-white border border-slate-200 shadow-sm flex flex-col min-h-[180px] overflow-hidden">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-900">Reasoning trace</span>
                 {selectedAgentId && (
                   <button
                     onClick={() => setSelectedAgentId(null)}
-                    className="text-cyan-400 hover:text-cyan-300 normal-case"
+                    className="text-xs font-medium text-teal-700 hover:text-teal-800"
                   >
-                    show all
+                    Show all
                   </button>
                 )}
               </div>
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                 {visibleFeed.length === 0 && (
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-[11px] text-slate-500 leading-snug">
-                    Nothing yet. Press <span className="text-cyan-400 font-bold">RUN</span> in
-                    the header — each step of the team's thinking will appear
-                    here in plain words as it happens.
+                  <div className="p-3 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 leading-relaxed">
+                    Nothing yet. Press <span className="font-semibold text-slate-700">Run</span> above —
+                    each step of the team&apos;s thinking will appear here in plain words as it happens.
                   </div>
                 )}
                 {visibleFeed.map((item) => (
                   <div
                     key={item.id}
                     onClick={() => setSelectedAgentId(item.agentId)}
-                    className={`p-2 rounded-lg bg-slate-950/90 border border-slate-800/80 border-l-2 ${
+                    className={`p-2.5 rounded-lg bg-slate-50 border border-slate-200 border-l-2 ${
                       traceBorderColor[item.agentId]
-                    } cursor-pointer hover:bg-slate-900 transition`}
+                    } cursor-pointer hover:bg-white transition`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-0.5">
-                      <span className="font-semibold text-slate-200">{item.agentLabel}</span>
-                      <span>[{item.timestamp}]</span>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-0.5">
+                      <span className="font-semibold text-slate-700">{item.agentLabel}</span>
+                      <span>{item.timestamp}</span>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">{toPlainWords(item.message)}</p>
+                    <p className="text-xs text-slate-600 leading-relaxed">{toPlainWords(item.message)}</p>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Primary & Secondary Action Buttons */}
+            {/* Report actions */}
             <div className="flex flex-col gap-2">
               <button
                 onClick={() => setReportModalOpen(true)}
-                className="w-full py-2.5 px-4 rounded-xl font-bold text-xs tracking-wider text-white bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 hover:brightness-110 transition shadow-[0_0_20px_rgba(56,189,248,0.25)] flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-lg text-[13px] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition shadow-sm flex items-center justify-center gap-2"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 View summary report
               </button>
               <button
                 onClick={handleExportSummary}
-                className="w-full py-2 px-4 rounded-xl font-semibold text-xs tracking-wider text-slate-300 bg-slate-900 border border-slate-700 hover:border-cyan-400/50 hover:text-white transition flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-lg text-[13px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
                 Download summary
               </button>
             </div>
@@ -796,11 +797,14 @@ export function App() {
       )}
 
       {activeTab === 'Multi-Agent Bus' && (
-        <main className="flex-1 p-3 overflow-hidden">
-          <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Team activity</span>
-              <span className="text-[10px] text-cyan-400 normal-case tracking-normal">
+        <main className="flex-1 p-4 overflow-hidden">
+          <div className="h-full max-w-5xl mx-auto w-full rounded-xl bg-white border border-slate-200 shadow-sm p-5 overflow-hidden flex flex-col">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <div className="text-[15px] font-semibold text-slate-900">Team activity</div>
+                <div className="text-xs text-slate-500">How the agents handed work to each other, as it happened.</div>
+              </div>
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800">
                 Live
               </span>
             </div>
@@ -812,62 +816,60 @@ export function App() {
       )}
 
       {activeTab === 'Memory & Replay' && (
-        <main className="flex-1 p-3 overflow-y-auto">
-          <div className="max-w-6xl mx-auto w-full space-y-3">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
-              Loops, adaptation &amp; requirement gates — updated as runs complete
+        <main className="flex-1 p-4 overflow-y-auto">
+          <div className="max-w-6xl mx-auto w-full space-y-5">
+            <div className="px-1">
+              <div className="text-[15px] font-semibold text-slate-900">Checks, memory and past reports</div>
+              <div className="text-xs text-slate-500">Everything updates live as runs complete.</div>
             </div>
             <RequirementTracker refreshToken={eventTick} />
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
-              Three-layer memory — live from GET /api/memory
-            </div>
             <MemoryPanels />
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
-              Replay — reflection reports from past sessions
-            </div>
             <ReplayPanel />
           </div>
         </main>
       )}
 
       {activeTab === 'Ask & Explain' && (
-        <main className="flex-1 p-3 overflow-y-auto">
-          <div className="max-w-3xl mx-auto w-full">
+        <main className="flex-1 p-4 overflow-y-auto">
+          <div className="max-w-3xl mx-auto w-full rounded-xl bg-white border border-slate-200 shadow-sm p-6">
             <AskPanel caseId={selectedCaseId} caseRunning={running} />
           </div>
         </main>
       )}
 
       {activeTab === 'Reasoning Logs' && (
-        <main className="flex-1 p-3 overflow-hidden">
-          <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Reasoning timeline — tagged events from logs/events.jsonl</span>
-              <span className="text-[10px] font-mono text-cyan-400">{feed.length} entries</span>
+        <main className="flex-1 p-4 overflow-hidden">
+          <div className="h-full max-w-5xl mx-auto w-full rounded-xl bg-white border border-slate-200 shadow-sm p-5 overflow-hidden flex flex-col">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <div className="text-[15px] font-semibold text-slate-900">Reasoning timeline</div>
+                <div className="text-xs text-slate-500">Every step the team took, in order.</div>
+              </div>
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800">
+                Live
+              </span>
             </div>
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
               {feed.length === 0 && (
-                <div className="p-4 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-xs text-slate-500 leading-relaxed">
+                <div className="p-4 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-sm text-slate-500 leading-relaxed">
                   The timeline is empty because nothing has run yet. Press{' '}
-                  <span className="text-cyan-400 font-bold">RUN</span> in the header:
-                  every OBSERVE / RAG / REASON / LOOP / STOP / REFLECTION event
-                  appears here in order, with its agent and log id — this is the
-                  assignment&apos;s timeline view.
+                  <span className="font-semibold text-slate-700">Run</span> above —
+                  each step appears here in order, in plain words.
                 </div>
               )}
               {feed.map((item) => (
                 <div
                   key={item.id}
-                  className={`p-2.5 rounded-lg bg-slate-950/90 border border-slate-800/80 border-l-2 ${
+                  className={`p-3 rounded-lg bg-slate-50 border border-slate-200 border-l-2 ${
                     traceBorderColor[item.agentId]
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-0.5">
-                    <span className="font-semibold text-slate-200">{item.agentLabel}</span>
-                    <span>[{item.timestamp}]</span>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-0.5">
+                    <span className="font-semibold text-slate-700">{item.agentLabel}</span>
+                    <span>{item.timestamp}</span>
                   </div>
-                  <p className="text-[11px] text-slate-300 leading-snug font-mono">
-                    {item.message}
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {toPlainWords(item.message)}
                   </p>
                 </div>
               ))}
@@ -882,28 +884,30 @@ export function App() {
         </main>
       )}
 
-      {/* CLINICAL REPORT PREVIEW MODAL */}
+      {/* Summary report modal */}
       {reportModalOpen && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-xl rounded-2xl bg-[#0E1422] border border-cyan-500/40 p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
-              <div className="text-sm font-bold text-cyan-300">
-                Clinical Evaluation Report — {metrics.patientId}
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="w-full max-w-xl rounded-xl bg-white border border-slate-200 p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3 mb-4">
+              <div>
+                <div className="text-[15px] font-semibold text-slate-900">Summary report</div>
+                <div className="text-xs text-slate-500">Case {metrics.patientId}</div>
               </div>
               <button
                 onClick={() => setReportModalOpen(false)}
-                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <pre className="whitespace-pre-wrap text-xs font-mono text-slate-200 bg-slate-950 p-4 rounded-xl border border-slate-800 leading-relaxed max-h-[60vh] overflow-y-auto">
+            <pre className="whitespace-pre-wrap text-[13px] text-slate-700 bg-slate-50 p-4 rounded-lg border border-slate-200 leading-relaxed max-h-[60vh] overflow-y-auto">
               {reportText}
             </pre>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setReportModalOpen(false)}
-                className="px-4 py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
+                className="px-4 py-2 rounded-lg text-[13px] font-medium text-white bg-teal-700 hover:bg-teal-800"
               >
                 Close
               </button>

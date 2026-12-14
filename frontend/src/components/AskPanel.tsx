@@ -44,27 +44,25 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-cyan-400" />
-          Ask &amp; Explain
-        </h2>
-        <span className="text-[11px] px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-teal-700" />
+            Ask a question
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Plain-English answers from the project library — no scores or measurements.
+          </p>
+        </div>
+        <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-600">
           {caseId ? (
             <>
-              Selected case: <span className="text-violet-300">{caseId}</span>
+              Selected case: <span className="font-medium text-slate-800">{caseId}</span>
             </>
           ) : (
             <>No case selected — library answers only</>
           )}
         </span>
       </div>
-
-      <p className="text-xs text-slate-400 leading-relaxed">
-        Ask in your own words. Answers come from the project library and are
-        written in plain English — no scores, measurements or technical
-        terms. If the AI service is unavailable, the matching library
-        passages are shown instead. Teaching prototype — not a medical device.
-      </p>
 
       <form
         onSubmit={(e) => {
@@ -76,17 +74,17 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Ask anything about voice biomarkers, the pipeline, or this case…"
-          className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-cyan-400/60"
+          placeholder="Ask anything about voice features, how the screening works, or this case…"
+          className="flex-1 px-3.5 py-2.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
           disabled={busy}
         />
         <button
           type="submit"
           disabled={busy || !q.trim()}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold tracking-wider bg-gradient-to-r from-cyan-500 to-violet-600 text-white disabled:opacity-40 flex items-center gap-2"
+          className="px-4 py-2.5 rounded-lg text-[13px] font-semibold bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-40 shadow-sm flex items-center gap-2"
         >
           {busy ? "…" : <Send className="w-3.5 h-3.5" />}
-          {busy ? "ASKING" : "ASK"}
+          {busy ? "Asking…" : "Ask"}
         </button>
       </form>
 
@@ -96,7 +94,7 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
             key={s}
             onClick={() => ask(s)}
             disabled={busy}
-            className="px-2.5 py-1 rounded-full text-[11px] text-slate-300 bg-slate-900 border border-slate-700 hover:border-cyan-400/50 hover:text-white transition disabled:opacity-40"
+            className="px-3 py-1.5 rounded-full text-xs text-slate-600 bg-white border border-slate-300 hover:border-teal-600 hover:text-teal-800 transition disabled:opacity-40"
           >
             {s}
           </button>
@@ -104,7 +102,7 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
       </div>
 
       {err && (
-        <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           {err}
         </div>
@@ -112,34 +110,34 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
 
       <div ref={answerRef}>
         {resp && (
-          <div className="rounded-xl bg-[#0E1422] border border-slate-800 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+          <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-sm font-semibold text-slate-900">
                 Answer
               </span>
               {resp.fallback_used ? (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300">
-                  Library passages · AI unavailable
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+                  From the library
                 </span>
               ) : resp.mode === "mock" ? (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/50 text-sky-300">
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800">
                   Library answer
                 </span>
               ) : (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300">
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800">
                   AI answer
                 </span>
               )}
             </div>
-            <div className="p-4 text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
+            <div className="p-5 text-[15px] text-slate-700 leading-relaxed whitespace-pre-wrap">
               {resp.answer}
             </div>
-            <div className="px-4 pb-3 flex items-start gap-2 flex-wrap">
-              <BookOpen className="w-3.5 h-3.5 text-slate-500 mt-0.5" />
+            <div className="px-5 pb-4 flex items-start gap-2 flex-wrap">
+              <BookOpen className="w-3.5 h-3.5 text-slate-400 mt-0.5" />
               {resp.sources.map((s) => (
                 <span
                   key={s}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-400"
+                  className="text-[11px] px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-slate-500"
                 >
                   {sourceLabel(s)}
                 </span>
@@ -148,9 +146,9 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
           </div>
         )}
         {!resp && !err && !busy && (
-          <div className="p-4 rounded-xl border border-dashed border-slate-700 text-xs text-slate-500">
-            No answer yet — ask a question above. The case you selected in the
-            header is passed as context automatically
+          <div className="p-4 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-sm text-slate-500 leading-relaxed">
+            No answer yet — ask a question above. The case you selected above
+            is included as context automatically
             {caseRunning ? " (a run is in progress)" : ""}.
           </div>
         )}

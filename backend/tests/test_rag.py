@@ -67,6 +67,14 @@ def test_suggested_architecture_questions_are_answerable(store, question):
     assert any("system_architecture" in i["source_id"] for i in items)
 
 
+def test_how_system_decides_question_retrieves_decide_section(store):
+    items = store.retrieve_context("How does the system decide if someone has Parkinson's?", k=4)
+    assert items
+    top_text = items[0]["text"].lower()
+    assert "system_architecture" in items[0]["source_id"]
+    assert "decides" in top_text or "decide" in top_text
+
+
 def test_unrelated_question_returns_no_context(store):
     assert store.retrieve_context("What is the capital of France?", k=4) == []
     assert store.retrieve_context("   ", k=4) == []
@@ -94,6 +102,14 @@ def test_ask_mock_answers_from_retrieval(client):
     assert "jitter" in answer
     # The old behaviour: a disclaimer claiming no model answered at all.
     assert "no model generated this answer" not in answer
+
+
+def test_ask_greeting_is_friendly(client):
+    r = client.post("/api/ask", json={"question": "hello"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["sources"] == []
+    assert "jitter" in body["answer"].lower()
 
 
 def test_ask_no_match_is_honest(client):
@@ -176,3 +192,68 @@ def test_real_mode_prompt_is_plain_and_output_is_scrubbed(client, monkeypatch):
     user_prompt = captured["messages"][1]["content"]
     case_section = user_prompt.split("About the selected case")[-1]
     assert not re.search(r"\d", case_section), "raw case values entered the prompt"
+
+
+def _patch_chain(monkeypatch, outcomes):
+    """Fake the provider chain: outcomes maps provider name -> text or exc."""
+    from types import SimpleNamespace
+
+    from app import api as api_mod
+    from app.core.llm import LLMAuthError
+
+    tried: list[str] = []
+
+    def fake_providers():
+        return [
+            {"name": name, "base_url": "https://example.invalid/v1", "api_key": "k", "model": "m"}
+            for name in outcomes
+        ]
+
+    def fake_real_chat(messages, temperature, json_schema, provider=None):
+        name = (provider or {}).get("name", "primary")
+        tried.append(name)
+        outcome = outcomes[name]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return SimpleNamespace(text=outcome, parsed=None, tokens_in=1, tokens_out=1,
+                               latency_s=0.01, cached=False), 1
+
+    monkeypatch.setattr(api_mod.settings, "llm_mode", "real")
+    monkeypatch.setattr(api_mod.llm, "_providers", fake_providers)
+    monkeypatch.setattr(api_mod.llm, "_real_chat", fake_real_chat)
+    # The disk cache persists across runs; never let a stale entry from a
+    # previous run short-circuit the provider chain under test.
+    monkeypatch.setattr(api_mod.llm, "_cache_read", lambda key: None)
+    monkeypatch.setattr(api_mod.llm, "_cache_write", lambda key, payload: None)
+    return tried, LLMAuthError
+
+
+def test_provider_chain_falls_through_to_openrouter(client, monkeypatch):
+    from app.core.llm import LLMAuthError
+
+    tried, _ = _patch_chain(monkeypatch, {
+        "groq": LLMAuthError("HTTP 403: network denied"),
+        "openrouter": "Jitter is the wobble in pitch from one cycle to the next.",
+    })
+    r = client.post("/api/ask", json={"question": "What is jitter?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["fallback_used"] is False
+    assert "wobble in pitch" in body["answer"]
+    assert tried == ["groq", "openrouter"]
+
+
+def test_provider_chain_all_fail_falls_back_to_library(client, monkeypatch):
+    from app.core.llm import LLMAuthError
+
+    _patch_chain(monkeypatch, {
+        "groq": LLMAuthError("HTTP 403: network denied"),
+        "openrouter": LLMAuthError("HTTP 401: bad key"),
+        "omniroute": LLMAuthError("connection refused"),
+    })
+    r = client.post("/api/ask", json={"question": "What is jitter and why does it matter?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["fallback_used"] is True
+    assert "project library says" in body["answer"]
+    assert "jitter" in body["answer"].lower()

@@ -61,11 +61,14 @@ def llm_status(probe: int = 1):
 
     Use ``?probe=0`` for a cheap config-only poll (no network call).
     """
+    providers = llm._providers()  # noqa: SLF001 - status reporting
     out: dict[str, Any] = {
         "mode": settings.llm_mode,
         "model": settings.llm_model,
         "base_url": settings.llm_base_url,
-        "key_set": bool(settings.llm_api_key),
+        "providers": [p["name"] for p in providers],
+        "provider_models": {p["name"]: p["model"] for p in providers},
+        "key_set": any(bool(p["api_key"]) for p in providers),
         "timeout_s": settings.llm_timeout_s,
         "max_retries": settings.llm_max_retries,
         "json_mode": settings.llm_json_mode,
@@ -436,6 +439,19 @@ def ask(body: AskBody):
     q = body.question.strip()
     if not q:
         raise HTTPException(status_code=400, detail="question is empty")
+    if not body.case_id and re.fullmatch(r"(hi|hello|hey|thanks|thank you|good (morning|afternoon|evening))[!. ]*", q.lower()):
+        return {
+            "question": q,
+            "answer": (
+                "Hello! I can explain the voice features in plain words, how "
+                "the screening system reaches its answer, what the checker "
+                "looks for, or what stands out in a selected case. Try asking: "
+                "What is jitter? or How does the system decide?"
+            ),
+            "sources": [],
+            "mode": settings.llm_mode,
+            "fallback_used": False,
+        }
     items = rag.retrieve_context(q, k=4)
     context = "\n\n".join(
         f"[{it.get('source_id', 'knowledge')}]\n{it.get('text', '')}" for it in items

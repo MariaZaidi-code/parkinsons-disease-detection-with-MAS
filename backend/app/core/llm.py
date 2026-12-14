@@ -155,17 +155,78 @@ class LLMClient:
             return True
         return "timed out" in str(exc).lower()
 
+    # -- providers --------------------------------------------------------
+    def _providers(self) -> list[dict[str, str]]:
+        """Ordered cloud providers for real mode (no local models).
+
+        Order: the configured primary provider (Groq when GROQ_API_KEY is
+        present — see config.get_settings), then OpenRouter, then the
+        OmniRoute gateway when configured/reachable. ``chat()`` tries each
+        in turn and only fails when every provider fails, so a network
+        block or dead key on one provider (e.g. Groq 403s from some
+        networks) does not take answering down.
+        """
+        providers: list[dict[str, str]] = []
+
+        def add(name: str, base_url: str, api_key: str, model: str) -> None:
+            if not base_url or not model:
+                return
+            ident = (base_url.rstrip("/"), model)
+            if any((p["base_url"].rstrip("/"), p["model"]) == ident for p in providers):
+                return
+            providers.append(
+                {"name": name, "base_url": base_url, "api_key": api_key, "model": model}
+            )
+
+        add("primary", settings.llm_base_url, settings.llm_api_key, settings.llm_model)
+        groq_key = os.environ.get("GROQ_API_KEY", "")
+        if groq_key:
+            add(
+                "groq",
+                "https://api.groq.com/openai/v1",
+                groq_key,
+                os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            )
+        openrouter_key = os.environ.get("OPENROUTER_API_KEY", "")
+        if openrouter_key:
+            add(
+                "openrouter",
+                "https://openrouter.ai/api/v1",
+                openrouter_key,
+                os.environ.get("OPENROUTER_MODEL", "openrouter/free"),
+            )
+        omni_key = os.environ.get("OMNIROUTE_API_KEY", "")
+        omni_base = os.environ.get("OMNIROUTE_BASE_URL", "")
+        if omni_key or omni_base:
+            add(
+                "omniroute",
+                omni_base or "http://localhost:20128/v1",
+                omni_key or "sk-dummy",
+                os.environ.get("OMNIROUTE_MODEL", settings.llm_model),
+            )
+        return providers
+
     # -- real -----------------------------------------------------------
     def _real_chat(
-        self, messages: list[dict], temperature: float, json_schema: Optional[dict]
+        self,
+        messages: list[dict],
+        temperature: float,
+        json_schema: Optional[dict],
+        provider: Optional[dict[str, str]] = None,
     ) -> tuple[LLMResult, int]:
         """Perform the request with retries. Returns (result, attempts_used)."""
         import urllib.error
         import urllib.request
 
-        url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+        if provider is None:
+            provider = {
+                "base_url": settings.llm_base_url,
+                "api_key": settings.llm_api_key,
+                "model": settings.llm_model,
+            }
+        url = provider["base_url"].rstrip("/") + "/chat/completions"
         body: dict[str, Any] = {
-            "model": settings.llm_model,
+            "model": provider["model"],
             "messages": messages,
             "temperature": temperature,
             "max_tokens": settings.llm_max_tokens,
@@ -183,7 +244,7 @@ class LLMClient:
             req = urllib.request.Request(
                 url,
                 data=data,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {settings.llm_api_key}"},
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {provider['api_key']}"},
                 method="POST",
             )
             start = time.time()
@@ -268,6 +329,7 @@ class LLMClient:
         cached = False
         attempts = 0
 
+        used_provider: Optional[dict[str, str]] = None
         if mode == "mock":
             result = self._mock_chat(messages, temperature, json_schema)
             result.cached = False
@@ -280,7 +342,26 @@ class LLMClient:
                 cached = True
                 attempts = 0
             else:
-                result, attempts = self._real_chat(messages, temperature, json_schema)
+                # Provider chain: Groq -> OpenRouter -> OmniRoute. A dead
+                # key or network block on one provider falls through to
+                # the next instead of failing the whole answer.
+                last_error: Optional[LLMError] = None
+                for provider in self._providers():
+                    try:
+                        result, provider_attempts = self._real_chat(
+                            messages, temperature, json_schema, provider
+                        )
+                        attempts += provider_attempts
+                        used_provider = provider
+                        break
+                    except LLMError as exc:
+                        last_error = exc
+                        attempts += 1
+                        continue
+                else:
+                    if last_error is not None:
+                        raise last_error
+                    raise LLMError("no LLM provider configured")
                 self._cache_write(
                     key,
                     {
@@ -298,7 +379,8 @@ class LLMClient:
             {
                 "ts": round(time.time(), 3),
                 "mode": mode,
-                "model": "mock" if mode == "mock" else settings.llm_model,
+                "model": "mock" if mode == "mock" else (used_provider or {}).get("model", settings.llm_model),
+                "provider": "mock" if mode == "mock" else (used_provider or {}).get("name", "primary"),
                 "tag": tag,
                 "temperature": temperature,
                 "cached": cached,
@@ -316,11 +398,13 @@ class LLMClient:
     def probe(self) -> dict[str, Any]:
         """Send one tiny request and report mode / model / latency / JSON validity."""
         mode = settings.llm_mode.lower()
+        providers = self._providers()
         out: dict[str, Any] = {
             "mode": mode,
             "model": "mock" if mode == "mock" else settings.llm_model,
             "base_url": settings.llm_base_url,
-            "key_set": bool(settings.llm_api_key),
+            "providers": [p["name"] for p in providers],
+            "key_set": any(bool(p["api_key"]) for p in providers),
             "timeout_s": settings.llm_timeout_s,
             "max_retries": settings.llm_max_retries,
             "json_mode": settings.llm_json_mode,
