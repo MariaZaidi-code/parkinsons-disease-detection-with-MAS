@@ -5,7 +5,12 @@ import path from "path";
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
-  server: { port: 5173, proxy: { "/api": { target: "http://localhost:8000", changeOrigin: true } } },
+  // Default backend port is 8000; override with VITE_API_TARGET when another
+  // local app owns 8000 (e.g. VITE_API_TARGET=http://localhost:8001).
+  server: {
+    port: 5173,
+    proxy: { "/api": { target: process.env.VITE_API_TARGET || "http://localhost:8000", changeOrigin: true } },
+  },
   build: {
     rollupOptions: {
       output: {
