@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -51,7 +52,7 @@ class RunBody(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "llm_mode": __import__("os").environ.get("LLM_MODE", "mock"), "agents": list(AGENT_NAMES)}
+    return {"status": "ok", "llm_mode": settings.llm_mode, "agents": list(AGENT_NAMES)}
 
 
 @app.get("/api/llm/status")
@@ -206,13 +207,121 @@ class AskBody(BaseModel):
     case_id: str | None = None
 
 
+_ASK_STOPWORDS = {
+    "what", "why", "how", "when", "where", "which", "does", "did", "the",
+    "and", "for", "are", "was", "were", "this", "that", "with", "from",
+    "tell", "about", "explain", "please", "case", "answer", "question",
+}
+
+
+def _extractive_answer(question: str, items: list[dict], case_note: str = "") -> str:
+    """Assemble a grounded answer from retrieved passages (mock mode).
+
+    Picks the lines with the strongest keyword overlap with the question
+    (in original passage order) instead of calling a model that cannot run
+    offline. Deterministic and always traceable to ``sources``.
+    """
+    if not items:
+        base = (
+            "The selected case's features are provided in the case context "
+            "below, but no knowledge passage matches this question."
+        )
+        return f"{base}{case_note.strip()}" if case_note.strip() else base
+    keywords = {
+        w for w in re.findall(r"[a-z0-9]+", question.lower())
+        if len(w) > 2 and w not in _ASK_STOPWORDS
+    }
+
+    def _segments(item: dict) -> list[str]:
+        # Markdown sources are hard-wrapped: join physical lines into
+        # flowing text, keep the heading as its own segment, then split
+        # on sentence boundaries so answers are whole sentences.
+        segments: list[str] = []
+        body_lines: list[str] = []
+
+        def flush_body() -> None:
+            if not body_lines:
+                return
+            flat = re.sub(r"\s+", " ", " ".join(body_lines)).strip()
+            body_lines.clear()
+            for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z(])", flat):
+                sent = sent.strip()
+                if sent:
+                    segments.append(sent)
+
+        for raw_line in (item.get("text") or "").splitlines():
+            stripped = raw_line.strip()
+            if stripped.startswith("#"):
+                flush_body()
+                heading = re.sub(r"^#{1,6}\s*", "", stripped).strip()
+                if heading:
+                    segments.append(heading)
+                continue
+            line = stripped.lstrip("-").strip()
+            if line:
+                body_lines.append(line)
+        flush_body()
+        return segments
+
+    def _hits(segment: str) -> int:
+        tokens = set(re.findall(r"[a-z0-9]+", segment.lower()))
+        return sum(
+            1 for kw in keywords
+            if kw in tokens
+            or any(len(t) >= 4 and (t.startswith(kw) or kw.startswith(t)) for t in tokens)
+        )
+
+    # Answer primarily from the top-ranked passage (it won retrieval for a
+    # reason); only fall back to other passages when it has no segment
+    # matching the question. Within the passage, keep its heading plus the
+    # two best-matching body sentences in original order.
+    lines: list[str] = []
+    for item in items:
+        segments = _segments(item)
+        if not segments:
+            continue
+        first_line = next(
+            (ln.strip() for ln in (item.get("text") or "").splitlines() if ln.strip()),
+            "",
+        )
+        has_heading = first_line.startswith("#")
+        heading = segments[0] if has_heading else None
+        body = segments[1:] if has_heading else segments
+        scored = [( _hits(seg), i, seg) for i, seg in enumerate(body) if _hits(seg)]
+        if not scored and item is not items[0]:
+            continue
+        if scored:
+            chosen = sorted(scored, key=lambda s: (-s[0], s[1]))[:2]
+            chosen.sort(key=lambda s: s[1])
+            body_lines = [seg for _, _, seg in chosen]
+        else:
+            body_lines = body[:2]
+        lines = ([heading] if heading else []) + body_lines
+        if lines:
+            break
+    if not lines:
+        lines = _segments(items[0])[:2]
+    parts = [line if line.endswith((".", "!", "?")) else line + "." for line in lines]
+    answer = " ".join(parts)
+    while len(answer) > 800 and len(parts) > 1:
+        parts.pop()
+        answer = " ".join(parts)
+    if case_note.strip():
+        answer = f"{answer}\n\nCase context:{case_note.strip()}"
+    return answer.strip()
+
+
 @app.post("/api/ask")
 def ask(body: AskBody):
-    """Gemini-powered RAG Q&A over knowledge/ + optional case context.
+    """RAG Q&A over knowledge/ + optional case context.
 
-    Answers only from retrieved excerpts; when the LLM endpoint is
-    unreachable it returns the retrieved excerpts verbatim with
-    ``fallback_used=true`` instead of failing.
+    Retrieval is relevance-filtered: questions with no matching passage get
+    an honest no-match answer (empty ``sources``) instead of irrelevant
+    context being forced into the prompt. In real mode a hosted model
+    writes the answer grounded only in the retrieved passages; when that
+    endpoint is unreachable the passages are returned verbatim with
+    ``fallback_used=true``. In mock mode (offline default) the answer is
+    assembled extractively from the retrieved passages.
     """
     q = body.question.strip()
     if not q:
@@ -228,12 +337,57 @@ def ask(body: AskBody):
         if c is None:
             raise HTTPException(status_code=404, detail="case not found")
         feats = c.get("llm_features", {}) or {}
-        preview = ", ".join(f"{k}={v}" for k, v in list(feats.items())[:12])
+        ranges = c.get("ranges", {}) or {}
+
+        def _fmt_bounds(bounds) -> str:
+            if isinstance(bounds, (list, tuple)) and len(bounds) == 2:
+                return f"{bounds[0]}..{bounds[1]}"
+            return "?"
+
+        preview_parts = []
+        for k, v in list(feats.items())[:12]:
+            bounds = ranges.get(k) or {}
+            if bounds:
+                preview_parts.append(
+                    f"{k}={v} (healthy {_fmt_bounds(bounds.get('healthy'))}, "
+                    f"PD {_fmt_bounds(bounds.get('pd'))})"
+                )
+            else:
+                preview_parts.append(f"{k}={v}")
+        preview = ", ".join(preview_parts)
         case_note = (
             f"\n\nSelected case {body.case_id} "
             f"(subject {c['subject_id']}, recording {c['recording_id']}). "
             f"LLM feature preview: {preview}"
         )
+    mode = str(settings.llm_mode).lower()
+    sources = [it.get("source_id") for it in items]
+    # No relevant passage and no case context: say so instead of forcing
+    # irrelevant context into the prompt (the old top-k-always behaviour).
+    if not items and not case_note:
+        return {
+            "question": q,
+            "answer": (
+                "No relevant passages were found in the knowledge base for "
+                "this question. Try asking about voice biomarkers (jitter, "
+                "shimmer, PPE, HNR/NHR), the agent pipeline, Tree-of-Thought, "
+                "the Critic, or the memory layers."
+            ),
+            "sources": [],
+            "mode": settings.llm_mode,
+            "fallback_used": False,
+        }
+    if mode == "mock":
+        # Offline default: answer extractively from the retrieved passages
+        # (labelled MOCK in the UI) rather than the classification mock's
+        # canned JSON, which never addressed the question at all.
+        return {
+            "question": q,
+            "answer": _extractive_answer(q, items, case_note),
+            "sources": sources,
+            "mode": settings.llm_mode,
+            "fallback_used": False,
+        }
     system = (
         "You are the explanation assistant of a Parkinson's voice-biomarker "
         "decision-support prototype for a university assignment. Answer ONLY "
@@ -255,34 +409,19 @@ def ask(body: AskBody):
             tag="ask",
         )
         answer = (result.text or "").strip()
-        # The mock client returns canned JSON — unwrap a prose field if present.
-        try:
-            obj = json.loads(answer)
-            if isinstance(obj, dict):
-                answer = str(
-                    obj.get("reasoning") or obj.get("answer") or obj.get("text") or ""
-                ).strip() or answer
-        except Exception:
-            pass
         if not answer:
             raise RuntimeError("empty LLM answer")
         if "mock deterministic response" in answer.lower():
-            # Mock client canned reply — say so honestly instead of showing jargon.
-            answer = (
-                "LLM_MODE=mock is active, so no model generated this answer — the "
-                "deterministic mock client replied instead. The sources listed "
-                "below are real RAG retrievals for your question; set "
-                "LLM_MODE=real (Gemini) for generated answers."
-            )
+            raise RuntimeError("mock client cannot answer questions")
     except Exception:
         fallback_used = True
         excerpts = "\n\n".join(
-            f"- ({it.get('source_id', 'knowledge')}) {it.get('text', '')[:400]}"
+            f"- ({it.get('source_id', 'knowledge')}) {it.get('text', '')[:700]}"
             for it in items[:3]
         )
         answer = (
             "The LLM endpoint is currently unavailable, so here are the "
-            "retrieved knowledge excerpts that best match your question "
+            "retrieved knowledge passages that best match your question "
             f"(rerun `python scripts/check_llm.py` to re-test connectivity):\n\n{excerpts}"
         )
     return {

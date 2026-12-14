@@ -48,7 +48,7 @@ flowchart TD
 | `GET /api/sessions` | List written reflection reports (replay view) |
 | `GET /api/methods` | Registered reasoning methods |
 | `GET /api/rag?q=&k=` | Raw RAG retrieval |
-| `POST /api/ask` | RAG Q&A (`{question, case_id?}`) — Gemini in real mode, honest `fallback_used` when unreachable |
+| `POST /api/ask` | RAG Q&A (`{question, case_id?}`) — configured LLM in real mode, verbatim passages with `fallback_used` when unreachable, extractive passages in mock mode |
 | `GET /api/docs/architecture` | This document |
 
 ## Layers
@@ -62,9 +62,13 @@ flowchart TD
   only through bus + shared state.
 - **Memory** (`core/memory.py`, Qaim): sensory / short-term / episodic
   layers + `snapshot()` with `used_entries`.
-- **RAG** (`core/rag.py`): indexes training-subject summaries plus
-  `knowledge/voice_biomarkers.md`; `retrieve_context(query, k)` returns text
-  with source ids; TF-IDF fallback if embeddings unavailable.
+- **RAG** (`core/rag.py`): indexes `knowledge/*.md` (voice biomarkers +
+  system architecture) as heading-aware ~900-char chunks, resolved to
+  absolute repo paths so any launch CWD works; `retrieve_context(query, k)`
+  returns text with source ids ranked by TF-IDF cosine similarity and
+  drops chunks below `RAG_MIN_SIMILARITY` (default 0.05) as "no relevant
+  passage". Training-subject feature-mean dumps are not Q&A context (no
+  explanatory text). Chroma embeddings are opt-in (`RAG_USE_CHROMA=1`).
 - **LLM client** (`core/llm.py`): OpenAI-compatible chat; `LLM_MODE=mock`
   returns deterministic JSON; disk cache keyed by (prompt, temperature, sample
   index); counts calls/tokens/latency per case.

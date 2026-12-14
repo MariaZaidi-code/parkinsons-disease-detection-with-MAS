@@ -20,7 +20,7 @@ import time
 import uuid
 from typing import Any, Iterable
 
-from .config import settings
+from .config import resolve_dir, settings
 from .contract import Case
 
 DEFAULT_WINDOW_N = 20
@@ -32,7 +32,7 @@ def _new_id(prefix: str) -> str:
 
 
 def _memory_dir() -> str:
-    return os.environ.get("MEMORY_DIR", settings.memory_dir)
+    return resolve_dir("memory_dir", os.environ.get("MEMORY_DIR", settings.memory_dir))
 
 
 def _episodic_path() -> str:

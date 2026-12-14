@@ -1,20 +1,131 @@
-"""RAG: index training-subject summaries + knowledge/voice_biomarkers.md.
+"""RAG over the knowledge notes in ``knowledge/``.
 
-retrieve_context(query, k) -> [{source_id, text}]. Falls back to TF-IDF if
-chromadb/embeddings cannot download.
+Corpus: every ``*.md``/``*.txt`` file in the knowledge directory, split into
+heading-aware chunks (~900 chars). Training-subject feature-mean dumps are
+deliberately NOT part of the Q&A corpus: they contain no explanatory text,
+they outnumbered the knowledge notes ~176:1, and they crowded the actual
+answer-bearing passages out of the top-k.
+
+``retrieve_context(query, k)`` -> ``[{source_id, text}]`` ranked by TF-IDF
+cosine similarity. Chunks scoring below ``rag_min_similarity``
+(``RAG_MIN_SIMILARITY``, default 0.05) are treated as "no relevant passage"
+and excluded, so unrelated questions return ``[]`` instead of random docs.
+Chroma/embeddings remain opt-in (``RAG_USE_CHROMA=1``).
+
+All filesystem paths are resolved through ``config.resolve_dir`` (anchored
+to the repo layout), so retrieval works identically from any launch CWD.
 """
 from __future__ import annotations
 
 import os
-from typing import Any
+import re
 
-from .config import settings
+from .config import resolve_dir, settings
+
+CHUNK_MAX_CHARS = 900
+_HEADING_RE = re.compile(r"^#{1,6}\s+.*$", re.M)
+
+
+def _split_paragraphs(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def _hard_split(paragraph: str, max_chars: int) -> list[str]:
+    pieces: list[str] = []
+    rest = paragraph.strip()
+    while len(rest) > max_chars:
+        cut = rest.rfind(" ", 0, max_chars)
+        if cut < max_chars // 2:
+            cut = max_chars
+        pieces.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    if rest:
+        pieces.append(rest)
+    return pieces
+
+
+def _balanced_split(text: str, cap: int) -> list[str]:
+    """Split a long paragraph into roughly equal pieces (no sliver tail
+    chunk that TF-IDF cosine would over-rank purely for being short)."""
+    if len(text) <= cap:
+        return [text]
+    import math
+
+    n = math.ceil(len(text) / cap)
+    target = math.ceil(len(text) / n)
+    return _hard_split(text, target)
+
+
+def chunk_markdown(text: str, max_chars: int = CHUNK_MAX_CHARS) -> list[str]:
+    """Split markdown into chunks that never mix two headings.
+
+    The first chunk of a section carries its heading (self-describing and
+    findable by heading keywords); following paragraphs are packed until
+    ``max_chars``. Long paragraphs are split into balanced pieces sized to
+    fit alongside the heading, so a heading is never flushed on its own
+    and no tiny tail chunk is left for TF-IDF length bias to over-rank.
+    Continuation chunks do not repeat the heading (repeating it made
+    short tail pieces outrank the substantive first chunk).
+    """
+    chunks: list[str] = []
+    current: list[str] = []
+
+    def flush() -> None:
+        if current:
+            joined = "\n\n".join(current).strip()
+            if joined:
+                chunks.append(joined)
+            current.clear()
+
+    def cur_len() -> int:
+        return len("\n\n".join(current)) if current else 0
+
+    text = text.strip()
+    matches = list(_HEADING_RE.finditer(text))
+    starts = sorted({0} | {m.start() for m in matches if m.start() > 0})
+    for idx, start in enumerate(starts):
+        end = starts[idx + 1] if idx + 1 < len(starts) else len(text)
+        section = text[start:end].strip()
+        if not section:
+            continue
+        flush()
+        heading_match = _HEADING_RE.match(section)
+        heading = heading_match.group(0).strip() if heading_match else ""
+        body = section[heading_match.end():].strip() if heading_match else section
+        body_cap = max_chars - (len(heading) + 2 if heading else 0)
+        body_cap = max(body_cap, 200)
+        units: list[str] = []
+        for paragraph in _split_paragraphs(body):
+            units.extend(_balanced_split(paragraph, body_cap))
+        if not units:
+            # Heading with no body (e.g. a file title): a heading-only
+            # chunk is a tiny doc TF-IDF would over-rank for its keywords.
+            continue
+        if heading:
+            current.append(heading)
+        for unit in units:
+            if current and cur_len() + 2 + len(unit) > max_chars:
+                flush()
+            current.append(unit)
+        flush()
+    flush()
+    return [c for c in chunks if c.strip()]
 
 
 class RagStore:
     def __init__(self, knowledge_dir: str | None = None) -> None:
-        self.knowledge_dir = knowledge_dir or os.environ.get("KNOWLEDGE_DIR", settings.knowledge_dir)
-        self._docs: list[dict[str, str]] = []  # {source_id, text}
+        self.knowledge_dir = resolve_dir(
+            "knowledge_dir",
+            knowledge_dir or os.environ.get("KNOWLEDGE_DIR", settings.knowledge_dir),
+        )
+        try:
+            self.min_similarity = float(
+                os.environ.get("RAG_MIN_SIMILARITY", settings.rag_min_similarity)
+            )
+        except (TypeError, ValueError):
+            self.min_similarity = 0.05
+        self._docs: list[dict[str, str]] = []  # chunked {source_id, text}
+        self._indexed = False
         self._use_chroma = False
         self._chroma_collection = None
         self._tfidf = None
@@ -27,26 +138,39 @@ class RagStore:
         except Exception:
             return
         if text:
-            self._docs.append({"source_id": source_id, "text": text})
+            for i, chunk in enumerate(chunk_markdown(text)):
+                self._docs.append({"source_id": f"{source_id}#{i + 1}", "text": chunk})
 
     def index_texts(self, texts: list[dict[str, str]]) -> None:
-        """texts: list of {source_id, text}"""
-        self._docs = list(texts)
+        """texts: list of {source_id, text}; each text is chunked."""
+        self._docs = []
+        for doc in texts:
+            text = (doc.get("text") or "").strip()
+            if not text:
+                continue
+            source_id = doc.get("source_id", "knowledge")
+            chunks = chunk_markdown(text)
+            if len(chunks) == 1:
+                self._docs.append({"source_id": source_id, "text": chunks[0]})
+            else:
+                for i, chunk in enumerate(chunks):
+                    self._docs.append({"source_id": f"{source_id}#{i + 1}", "text": chunk})
         self._tfidf_docs = [d["text"] for d in self._docs]
+        self._indexed = True
         self._try_chroma()
         if not self._use_chroma:
             self._build_tfidf()
 
     def ensure_index(self) -> list[dict[str, str]]:
-        """Build the default corpus once: knowledge notes + training summaries.
+        """Build the corpus once: chunked knowledge notes (``knowledge/*.md``).
 
-        Training summaries contain feature means only, never the label, so the
-        retrieval context cannot leak a held-out target. Chroma is optional and
-        off by default; the deterministic TF-IDF index is used offline.
+        Paths come from ``resolve_dir`` so this works from any CWD.
+        Training-subject summaries are excluded on purpose (see module
+        docstring) — they carried no answer text and swamped retrieval.
         """
-        if self._docs:
+        if self._indexed:
             return self._docs
-        docs: list[dict[str, str]] = []
+        raw_docs: list[dict[str, str]] = []
         try:
             names = sorted(os.listdir(self.knowledge_dir))
         except Exception:
@@ -55,52 +179,16 @@ class RagStore:
             if not name.lower().endswith((".md", ".txt")):
                 continue
             path = os.path.join(self.knowledge_dir, name)
+            if not os.path.isfile(path):
+                continue
             try:
                 with open(path, "r", encoding="utf-8") as handle:
                     text = handle.read().strip()
             except Exception:
                 continue
             if text:
-                docs.append({"source_id": f"knowledge/{name}", "text": text})
-        try:
-            from ..ml.ml_agent import ml_agent
-
-            ml_agent._ensure_loaded()  # noqa: SLF001
-            test_subjects = set(getattr(ml_agent, "test_subjects", set()) or set())
-            groups: dict[str, dict[str, list[float]]] = {}
-            for record in ml_agent._cases.values():  # noqa: SLF001
-                subject = str(record["subject_id"])
-                # Held-out test subjects stay out of the retrieval corpus so a
-                # query can never pull an evaluation case into the prompt.
-                if subject in test_subjects:
-                    continue
-                bucket = groups.setdefault(subject, {})
-                for feature, value in (record.get("llm_features") or {}).items():
-                    bucket.setdefault(str(feature), []).append(float(value))
-            for subject, features in sorted(groups.items()):
-                parts = []
-                for feature, values in sorted(features.items()):
-                    if values:
-                        parts.append(f"{feature} mean {sum(values) / len(values):.4f}")
-                if parts:
-                    docs.append({
-                        "source_id": f"training/{subject}",
-                        "text": (
-                            f"Training subject {subject} voice-profile summary (no label): "
-                            + "; ".join(parts)
-                        ),
-                    })
-        except Exception:
-            pass
-        if not docs:
-            docs.append({
-                "source_id": "knowledge/fallback",
-                "text": (
-                    "Voice biomarkers: jitter, shimmer, NHR, HNR, RPDE, DFA and PPE "
-                    "are interpretable Parkinson's screening measures."
-                ),
-            })
-        self.index_texts(docs)
+                raw_docs.append({"source_id": f"knowledge/{name}", "text": text})
+        self.index_texts(raw_docs)
         return self._docs
 
     def _try_chroma(self) -> None:
@@ -130,15 +218,25 @@ class RagStore:
             from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
 
             if self._tfidf_docs:
-                self._tfidf = TfidfVectorizer().fit(self._tfidf_docs)
+                self._tfidf = TfidfVectorizer(
+                    stop_words="english",
+                    ngram_range=(1, 2),
+                    sublinear_tf=True,
+                ).fit(self._tfidf_docs)
+            else:
+                self._tfidf = None
         except Exception:
             self._tfidf = None
 
     def retrieve_context(self, query: str, k: int = 3) -> list[dict[str, str]]:
-        if not self._docs:
+        query = (query or "").strip()
+        if not query:
+            return []
+        if not self._indexed:
             self.ensure_index()
         if not self._docs:
             return []
+        k = max(1, int(k))
         if self._use_chroma and self._chroma_collection is not None:
             try:
                 res = self._chroma_collection.query(query_texts=[query], n_results=min(k, len(self._docs)))
@@ -150,7 +248,7 @@ class RagStore:
                 return out[:k]
             except Exception:
                 pass
-        # TF-IDF fallback
+        # TF-IDF path: relevance-filtered, never an arbitrary first-k.
         if self._tfidf is not None and self._tfidf_docs:
             try:
                 from sklearn.metrics.pairwise import cosine_similarity  # type: ignore
@@ -158,12 +256,15 @@ class RagStore:
                 qv = self._tfidf.transform([query])
                 dv = self._tfidf.transform(self._tfidf_docs)
                 sims = cosine_similarity(qv, dv)[0]
-                order = sims.argsort()[::-1][:k]
-                return [{"source_id": self._docs[i]["source_id"], "text": self._docs[i]["text"]} for i in order]
+                order = sims.argsort()[::-1]
+                return [
+                    {"source_id": self._docs[i]["source_id"], "text": self._docs[i]["text"]}
+                    for i in order
+                    if sims[i] >= self.min_similarity
+                ][:k]
             except Exception:
                 pass
-        # last resort: first k
-        return self._docs[:k]
+        return []
 
 
 rag = RagStore()

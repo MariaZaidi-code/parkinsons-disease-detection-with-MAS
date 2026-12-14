@@ -139,19 +139,13 @@ Never mention a true label: none is provided."""
 
 
 def _ensure_rag() -> None:
+    # Always build the one canonical corpus (all knowledge notes, chunked).
+    # Previously this indexed only voice_biomarkers.md, which permanently
+    # blocked ensure_index() from ever loading the rest of the corpus if a
+    # ReAct run happened to execute first.
     from ..core.rag import rag
 
-    if getattr(rag, "_docs", None):
-        return
-    knowledge_dir = os.environ.get("KNOWLEDGE_DIR", settings.knowledge_dir)
-    path = os.path.join(knowledge_dir, "voice_biomarkers.md")
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read().strip()
-        if text:
-            rag.index_texts([{"source_id": "knowledge/voice_biomarkers.md", "text": text}])
-    except Exception:
-        pass
+    rag.ensure_index()
 
 
 def _execute_tool(tool: str, case: Case, action_input: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -59,12 +59,15 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
       </div>
 
       <p className="text-xs text-slate-400 leading-relaxed">
-        Answers are grounded by retrieval over{" "}
-        <span className="font-mono text-slate-300">knowledge/voice_biomarkers.md</span>{" "}
-        and the training-subject summaries (RAG). In live mode Gemini writes the
-        answer; if the endpoint is unreachable the retrieved excerpts are shown
-        verbatim and the answer is flagged <b>fallback</b>. Teaching prototype —
-        not a medical device.
+        Answers are grounded by retrieval over the{" "}
+        <span className="font-mono text-slate-300">knowledge/</span> notes
+        (voice biomarkers + system architecture), split into passages with a
+        relevance threshold — off-topic questions get an honest "no relevant
+        passages" instead of forced context. In live mode the configured LLM
+        writes the answer; if the endpoint is unreachable the retrieved
+        passages are shown verbatim and flagged <b>fallback</b>. In mock mode
+        the answer is assembled from the retrieved passages and labelled{" "}
+        <b>MOCK</b>. Teaching prototype — not a medical device.
       </p>
 
       <form
@@ -124,7 +127,11 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
                 </span>
                 {resp.fallback_used ? (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300">
-                    FALLBACK (endpoint down — raw excerpts)
+                    FALLBACK (endpoint down — raw passages)
+                  </span>
+                ) : resp.mode === "mock" ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/50 text-sky-300">
+                    MOCK · assembled from retrieved passages
                   </span>
                 ) : (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300">

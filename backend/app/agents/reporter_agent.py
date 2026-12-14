@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from ..core.config import settings
+from ..core.config import resolve_dir, settings
 from ..core.events import log_event
 from ..core.shared_state import state
 
@@ -28,11 +28,11 @@ DISCLAIMER = (
 
 
 def _reports_dir() -> str:
-    return os.environ.get("REPORTS_DIR", settings.reports_dir)
+    return resolve_dir("reports_dir", os.environ.get("REPORTS_DIR", settings.reports_dir))
 
 
 def _logs_dir() -> str:
-    return os.environ.get("LOGS_DIR", settings.logs_dir)
+    return resolve_dir("logs_dir", os.environ.get("LOGS_DIR", settings.logs_dir))
 
 
 def _read_jsonl(name: str) -> list[dict[str, Any]]:

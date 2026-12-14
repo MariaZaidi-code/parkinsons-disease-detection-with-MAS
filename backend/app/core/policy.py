@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any
 
-from .config import settings
+from .config import resolve_dir, settings
 from .contract import PolicyState
 from ..ml.ml_agent import ml_agent
 
@@ -24,7 +24,7 @@ HISTORY_LIMIT = 100
 
 
 def _policy_path() -> str:
-    return os.path.join(os.environ.get("MEMORY_DIR", settings.memory_dir), POLICY_FILENAME)
+    return os.path.join(resolve_dir("memory_dir", os.environ.get("MEMORY_DIR", settings.memory_dir)), POLICY_FILENAME)
 
 
 class Policy:

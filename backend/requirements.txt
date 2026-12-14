@@ -5,7 +5,12 @@ uvicorn>=0.32,<1
 pydantic>=2.9,<3
 pandas>=2.2,<3
 numpy>=1.26,<3
-scikit-learn>=1.5,<2
+# Pickles in backend/models/ are version-bound: they were trained with
+# scikit-learn 1.8.x. Loading them under 1.5.x crashes predict()
+# (AttributeError: 'SimpleImputer' object has no attribute '_fill_dtype').
+# Keep this pin in sync with the artifacts, or retrain with
+# `python -m app.ml.train` after changing it.
+scikit-learn>=1.8,<1.9
 xgboost>=2.1,<4
 joblib>=1.4,<2
 chromadb>=0.5,<2
