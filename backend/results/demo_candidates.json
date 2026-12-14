@@ -1,268 +1,107 @@
 [
   {
-    "case_id": "phon_R01_S42::phon_R01_S42_1",
-    "subject": "phon_R01_S42",
-    "label": "HEALTHY",
-    "confidence": 0.76,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S42::phon_R01_S42_2",
-    "subject": "phon_R01_S42",
-    "label": "PD",
-    "confidence": 0.59,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S42::phon_R01_S42_4",
-    "subject": "phon_R01_S42",
-    "label": "HEALTHY",
-    "confidence": 0.66,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S42::phon_R01_S42_6",
-    "subject": "phon_R01_S42",
-    "label": "HEALTHY",
-    "confidence": 0.56,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S17::phon_R01_S17_1",
-    "subject": "phon_R01_S17",
-    "label": "HEALTHY",
-    "confidence": 0.94,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S17::phon_R01_S17_5",
-    "subject": "phon_R01_S17",
-    "label": "HEALTHY",
-    "confidence": 0.6,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S04::phon_R01_S04_1",
-    "subject": "phon_R01_S04",
-    "label": "HEALTHY",
-    "confidence": 0.56,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S04::phon_R01_S04_2",
-    "subject": "phon_R01_S04",
-    "label": "HEALTHY",
-    "confidence": 0.58,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S04::phon_R01_S04_5",
-    "subject": "phon_R01_S04",
-    "label": "HEALTHY",
-    "confidence": 0.64,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S39::phon_R01_S39_1",
-    "subject": "phon_R01_S39",
+    "case_id": "s17::s17_r0",
+    "subject": "s17",
     "label": "HEALTHY",
     "confidence": 0.74,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S39::phon_R01_S39_2",
-    "subject": "phon_R01_S39",
-    "label": "HEALTHY",
-    "confidence": 0.92,
+    "case_id": "s234::s234_r0",
+    "subject": "s234",
+    "label": "PD",
+    "confidence": 0.57,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S39::phon_R01_S39_3",
-    "subject": "phon_R01_S39",
+    "case_id": "s8::s8_r0",
+    "subject": "s8",
     "label": "HEALTHY",
-    "confidence": 0.72,
+    "confidence": 0.56,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S39::phon_R01_S39_5",
-    "subject": "phon_R01_S39",
+    "case_id": "s148::s148_r0",
+    "subject": "s148",
     "label": "HEALTHY",
     "confidence": 0.9,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S33::phon_R01_S33_1",
-    "subject": "phon_R01_S33",
-    "label": "HEALTHY",
-    "confidence": 0.74,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S33::phon_R01_S33_3",
-    "subject": "phon_R01_S33",
-    "label": "HEALTHY",
-    "confidence": 0.88,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S33::phon_R01_S33_4",
-    "subject": "phon_R01_S33",
-    "label": "HEALTHY",
-    "confidence": 0.6,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S33::phon_R01_S33_5",
-    "subject": "phon_R01_S33",
-    "label": "HEALTHY",
-    "confidence": 0.68,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S33::phon_R01_S33_6",
-    "subject": "phon_R01_S33",
-    "label": "HEALTHY",
-    "confidence": 0.58,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S13::phon_R01_S13_1",
-    "subject": "phon_R01_S13",
-    "label": "HEALTHY",
-    "confidence": 0.68,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S13::phon_R01_S13_2",
-    "subject": "phon_R01_S13",
-    "label": "HEALTHY",
-    "confidence": 0.86,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S13::phon_R01_S13_4",
-    "subject": "phon_R01_S13",
-    "label": "HEALTHY",
-    "confidence": 0.6,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S13::phon_R01_S13_5",
-    "subject": "phon_R01_S13",
-    "label": "HEALTHY",
-    "confidence": 0.78,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S13::phon_R01_S13_6",
-    "subject": "phon_R01_S13",
-    "label": "HEALTHY",
-    "confidence": 0.6,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S05::phon_R01_S05_3",
-    "subject": "phon_R01_S05",
-    "label": "HEALTHY",
-    "confidence": 0.94,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S05::phon_R01_S05_4",
-    "subject": "phon_R01_S05",
-    "label": "HEALTHY",
-    "confidence": 0.68,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S21::phon_R01_S21_1",
-    "subject": "phon_R01_S21",
-    "label": "HEALTHY",
-    "confidence": 0.76,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S21::phon_R01_S21_2",
-    "subject": "phon_R01_S21",
+    "case_id": "s201::s201_r0",
+    "subject": "s201",
     "label": "HEALTHY",
     "confidence": 0.66,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S21::phon_R01_S21_3",
-    "subject": "phon_R01_S21",
-    "label": "HEALTHY",
-    "confidence": 0.62,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S21::phon_R01_S21_4",
-    "subject": "phon_R01_S21",
-    "label": "HEALTHY",
-    "confidence": 0.78,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S21::phon_R01_S21_7",
-    "subject": "phon_R01_S21",
-    "label": "HEALTHY",
-    "confidence": 0.82,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S18::phon_R01_S18_2",
-    "subject": "phon_R01_S18",
-    "label": "HEALTHY",
-    "confidence": 0.76,
-    "reason": "io_healthy_or_low_confidence"
-  },
-  {
-    "case_id": "phon_R01_S18::phon_R01_S18_3",
-    "subject": "phon_R01_S18",
+    "case_id": "s234::s234_r1",
+    "subject": "s234",
     "label": "HEALTHY",
     "confidence": 0.7,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S18::phon_R01_S18_4",
-    "subject": "phon_R01_S18",
+    "case_id": "s24::s24_r1",
+    "subject": "s24",
     "label": "HEALTHY",
-    "confidence": 0.56,
+    "confidence": 0.68,
     "reason": "io_healthy_or_low_confidence"
   },
   {
-    "case_id": "phon_R01_S39::phon_R01_S39_5",
-    "subject": "phon_R01_S39",
+    "case_id": "s194::s194_r1",
+    "subject": "s194",
+    "label": "HEALTHY",
+    "confidence": 0.92,
+    "reason": "io_healthy_or_low_confidence"
+  },
+  {
+    "case_id": "s148::s148_r1",
+    "subject": "s148",
+    "label": "HEALTHY",
+    "confidence": 0.8,
+    "reason": "io_healthy_or_low_confidence"
+  },
+  {
+    "case_id": "s58::s58_r1",
+    "subject": "s58",
     "label": "PD",
-    "confidence": 0.49,
+    "confidence": 0.55,
+    "reason": "io_healthy_or_low_confidence"
+  },
+  {
+    "case_id": "s8::s8_r1",
+    "subject": "s8",
+    "label": "HEALTHY",
+    "confidence": 0.52,
     "reason": "borderline"
   },
   {
-    "case_id": "phon_R01_S04::phon_R01_S04_1",
-    "subject": "phon_R01_S04",
-    "label": "PD",
-    "confidence": 0.57,
+    "case_id": "s194::s194_r0",
+    "subject": "s194",
+    "label": "HEALTHY",
+    "confidence": 0.47,
     "reason": "borderline"
   },
   {
-    "case_id": "phon_R01_S42::phon_R01_S42_1",
-    "subject": "phon_R01_S42",
-    "label": "PD",
-    "confidence": 0.43,
+    "case_id": "s17::s17_r0",
+    "subject": "s17",
+    "label": "HEALTHY",
+    "confidence": 0.45,
     "reason": "borderline"
   },
   {
-    "case_id": "phon_R01_S17::phon_R01_S17_1",
-    "subject": "phon_R01_S17",
-    "label": "PD",
-    "confidence": 0.39,
+    "case_id": "s201::s201_r0",
+    "subject": "s201",
+    "label": "HEALTHY",
+    "confidence": 0.45,
     "reason": "borderline"
   },
   {
-    "case_id": "phon_R01_S17::phon_R01_S17_2",
-    "subject": "phon_R01_S17",
-    "label": "PD",
-    "confidence": 0.38,
+    "case_id": "s24::s24_r1",
+    "subject": "s24",
+    "label": "HEALTHY",
+    "confidence": 0.45,
     "reason": "borderline"
   }
 ]

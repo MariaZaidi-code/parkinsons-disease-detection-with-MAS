@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Play, Pause, FastForward, RotateCcw, Maximize2, Compass, Volume2, VolumeX } from 'lucide-react';
@@ -64,6 +64,7 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
     critic: null,
     reporter: null,
   });
+  const [webglFailed, setWebglFailed] = useState(false);
 
   // Mutable refs for animation loop without rebuilding Three.js scene
   const stateRef = useRef({
@@ -76,24 +77,39 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
   });
   stateRef.current = { isPlaying, speed, activeAgentId, selectedAgentId, cameraPreset, onFps };
 
+  // Stable callback ref so the scene effect runs once (an inline onSelectAgent
+  // would otherwise rebuild the whole Three.js scene on every App re-render).
+  const onSelectRef = useRef(onSelectAgent);
+  onSelectRef.current = onSelectAgent;
+
   const targetCamPos = useRef(new THREE.Vector3(9.5, 8.8, 10.5));
   const targetLookAt = useRef(new THREE.Vector3(0, 0.5, 0));
+  // True only while the camera should glide toward a newly chosen preset.
+  // Cleared when the glide finishes OR when the user grabs the camera, so
+  // the per-frame lerp never fights manual orbiting (the "camera jump" bug).
+  const transitionRef = useRef(false);
 
   useEffect(() => {
     const preset = cameraPreset;
-    if (selectedAgentId && preset === 'focus') {
+    if (preset === 'focus' && selectedAgentId) {
       const p = AGENT_POSITIONS[selectedAgentId];
       targetCamPos.current.set(p.x + 3.6, 3.8, p.z + 4.2);
       targetLookAt.current.set(p.x, 0.8, p.z);
+      transitionRef.current = true;
+    } else if (preset === 'focus' && !selectedAgentId) {
+      // Focus with no selection: keep the current view (do nothing).
     } else if (preset === 'topdown') {
       targetCamPos.current.set(0.01, 14.5, 0.5);
       targetLookAt.current.set(0, 0, 0);
+      transitionRef.current = true;
     } else if (preset === 'trace') {
       targetCamPos.current.set(-6.5, 6.2, 9.5);
       targetLookAt.current.set(0.5, 0.6, 0);
+      transitionRef.current = true;
     } else {
       targetCamPos.current.set(9.5, 8.8, 10.5);
       targetLookAt.current.set(0, 0.5, 0);
+      transitionRef.current = true;
     }
   }, [cameraPreset, selectedAgentId]);
 
@@ -113,7 +129,15 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
     );
     camera.position.copy(targetCamPos.current);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      // No WebGL (old browser / blocked context): show a message instead of a blank box.
+      setWebglFailed(true);
+      return;
+    }
+    setWebglFailed(false);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -125,6 +149,12 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
     controls.maxPolarAngle = Math.PI / 2.15;
     controls.minDistance = 4;
     controls.maxDistance = 24;
+    // User grabbed the camera: cancel any preset glide so the per-frame
+    // lerp never fights manual orbiting (camera-jump fix).
+    const handleControlsStart = () => {
+      transitionRef.current = false;
+    };
+    controls.addEventListener('start', handleControlsStart);
 
     // Lights
     const ambient = new THREE.AmbientLight('#8BA3C7', 0.85);
@@ -378,11 +408,19 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
       }
     });
 
-    // Raycaster for clicking 3D robots
+    // Raycaster for clicking 3D robots — select only on a real click
+    // (pointerup within a few px of pointerdown), never on drag/orbit.
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
 
     const handlePointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return; // drag, not a click
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -390,10 +428,11 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
       const hits = raycaster.intersectObjects(clickableTargets, false);
       const hit = hits.length > 0 ? hits[0] : undefined;
       if (hit && hit.object.userData.agentId) {
-        onSelectAgent(hit.object.userData.agentId as AgentId);
+        onSelectRef.current(hit.object.userData.agentId as AgentId);
       }
     };
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
     // Resize listener
     const handleResize = () => {
@@ -425,9 +464,21 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
         fpsTimer = 0;
       }
 
-      // Smooth camera preset interpolation
-      camera.position.lerp(targetCamPos.current, 0.05);
-      controls.target.lerp(targetLookAt.current, 0.06);
+      // Smooth camera preset interpolation — only while a glide is active
+      // (preset change). Stops when the target is reached or the user grabs
+      // the camera, so manual orbiting is never fought (camera-jump fix).
+      if (transitionRef.current) {
+        camera.position.lerp(targetCamPos.current, 0.05);
+        controls.target.lerp(targetLookAt.current, 0.06);
+        if (
+          camera.position.distanceTo(targetCamPos.current) < 0.06 &&
+          controls.target.distanceTo(targetLookAt.current) < 0.06
+        ) {
+          camera.position.copy(targetCamPos.current);
+          controls.target.copy(targetLookAt.current);
+          transitionRef.current = false;
+        }
+      }
       controls.update();
 
       // Animate agent bots & rings
@@ -472,18 +523,34 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
       cancelAnimationFrame(frameId);
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
     };
-  }, [onSelectAgent]);
+    // Scene built once; prop changes flow through stateRef/onSelectRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="relative flex-1 w-full h-full overflow-hidden rounded-xl border border-slate-800 bg-[#090D16]">
       {/* WebGL Canvas Container */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {/* WebGL unavailable fallback — never a blank box */}
+      {webglFailed && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center p-6 bg-[#090D16] z-10">
+          <div className="text-sm font-bold tracking-wide text-white">3D view unavailable</div>
+          <p className="text-xs text-slate-400 max-w-sm">
+            WebGL could not start in this browser. Everything else (cases, run,
+            reasoning logs, memory, ask &amp; evaluation) still works — use the
+            tabs above.
+          </p>
+        </div>
+      )}
 
       {/* 2D Projected Floating Agent Labels */}
       {agents.map((agent) => {

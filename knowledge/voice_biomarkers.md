@@ -34,3 +34,41 @@ Little et al. 2007 (voice-based PD detection, uci ID 174).
 This prototype is trained on 252 subjects (188 PD, 64 healthy) from a single
 clinic, ~75% PD prevalence. It is a decision-support prototype, not a medical
 device. (Sakar et al. 2018; Little et al. 2007.)
+
+
+## UCI 470 vocabulary (primary dataset)
+
+The primary dataset (Sakar et al. 2018, UCI ID 470) uses different column
+names than UCI 174. The LLM view for 470 consists of these interpretable
+measures:
+
+### Jitter (frequency perturbation)
+- locPctJitter - local jitter percentage; cycle-to-cycle frequency variability.
+- locAbsJitter - local absolute jitter in microseconds.
+- rapJitter, ppq5Jitter - relative average perturbation and 5-point
+  perturbation quotient; ddpJitter - difference of differences of periods.
+  Higher values = less stable phonation, a known PD sign.
+
+### Shimmer (amplitude perturbation)
+- locShimmer - local shimmer percentage; locDbShimmer - shimmer in dB.
+- apq3Shimmer, apq5Shimmer, apq11Shimmer - amplitude perturbation quotients
+  over 3/5/11 periods; ddaShimmer - difference of differences of amplitudes.
+  Elevated shimmer is associated with PD dysphonia.
+
+### Harmonicity
+- meanAutoCorrHarmonicity - mean auto-correlation of the harmonics.
+- meanNoiseToHarmHarmonicity (NHR-like) - noise-to-harmonics ratio; higher =
+  more noise. meanHarmToNoiseHarmonicity (HNR-like) - harmonics-to-noise
+  ratio; lower HNR is typical of PD.
+
+### Nonlinear dynamics
+- RPDE - recurrence period density entropy; signal complexity.
+- DFA - detrended fluctuation analysis; vocal fold control.
+- PPE - pitch period entropy; increased entropy reflects irregular pitch.
+
+### Intensity
+- minIntensity, maxIntensity, meanIntensity - vocal intensity range (dB);
+  reduced intensity control can appear in PD speech.
+
+Both vocabularies are cited to Sakar et al. 2018 (UCI 470) and Little et
+al. 2007 (UCI 174).

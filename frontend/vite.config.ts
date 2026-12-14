@@ -9,10 +9,21 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ["three"],
-          recharts: ["recharts"],
-          vendor: ["react", "react-dom", "lucide-react"],
+        // Function form avoids the object-form circular-chunk warning
+        // (recharts <-> vendor) and keeps three in its own chunk.
+        manualChunks(id: string) {
+          if (id.includes("node_modules/three")) return "three";
+          if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) {
+            return "recharts";
+          }
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/lucide-react")
+          ) {
+            return "vendor";
+          }
         },
       },
     },

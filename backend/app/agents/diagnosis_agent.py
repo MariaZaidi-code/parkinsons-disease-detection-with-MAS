@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Diagnosis Agent: method selection, orchestration, memory and adaptation.
 
 ``process_case(case_id, method, use_critic)`` drives the fixed coordination
@@ -67,6 +65,7 @@ def _fallback_result(case: Case, reason: str) -> RunResult:
         calls=0,
         tokens=0,
         cited_values=cited,
+        fallback_used=True,
         trace=trace,
     )
 

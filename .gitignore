@@ -43,7 +43,8 @@ Thumbs.db
 
 # Re-include ready-to-run artifacts (small: dataset CSV + trained model +
 # meta) so a fresh clone runs immediately, offline, with no retraining.
-!backend/data/parkinsons.csv
+!backend/data/uci_174_parkinsons.csv
+!backend/data/uci_470_pd_speech.csv
 !backend/models/
 !backend/models/*.pkl
 !backend/models/*.json

@@ -44,6 +44,7 @@ def run(case: Case, memory: Any) -> RunResult:
             calls=llm.counts()["calls"],
             tokens=llm.counts()["tokens"],
             cited_values=dict(fallback["cited_values"]),
+            fallback_used=True,
             trace=[{
                 "kind": TRACE_KIND_COT_STEP,
                 "text": f"llm.chat failed ({type(exc).__name__}: {exc}); deterministic range-based answer used",
@@ -55,14 +56,15 @@ def run(case: Case, memory: Any) -> RunResult:
     steps = 1
     calls = llm.counts()["calls"]
     tokens = llm.counts()["tokens"]
+    parsed_ok = False
     try:
         import json
         parsed = json.loads(text)
-        label = str(parsed.get("label", "HEALTHY"))
-        confidence = float(parsed.get("confidence", 0.5))
-        if label not in ("PD", "HEALTHY"):
-            label = "HEALTHY"
-        confidence = max(0.0, min(1.0, confidence))
+        candidate = str(parsed.get("label", "HEALTHY"))
+        if candidate in ("PD", "HEALTHY"):
+            label = candidate
+            confidence = max(0.0, min(1.0, float(parsed.get("confidence", 0.5))))
+            parsed_ok = True
     except Exception:
         label = "HEALTHY"
         confidence = 0.5
@@ -74,5 +76,6 @@ def run(case: Case, memory: Any) -> RunResult:
         calls=calls,
         tokens=tokens,
         cited_values=case.llm_features or {},
+        fallback_used=not parsed_ok,
         trace=trace,
     )

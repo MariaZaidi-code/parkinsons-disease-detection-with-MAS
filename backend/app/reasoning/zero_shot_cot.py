@@ -27,11 +27,17 @@ def _build_prompt(case: Case) -> str:
 def run(case: Case, memory: Any) -> RunResult:
     prompt = _build_prompt(case)
     messages = [{"role": "user", "content": prompt}]
-    result = llm.chat(messages, temperature=0.0, json_schema=None, tag="zero_shot_cot", sample_index=0)
-    text = result.text.strip()
+    text = ""
+    try:
+        result = llm.chat(messages, temperature=0.0, json_schema=None, tag="zero_shot_cot", sample_index=0)
+        text = result.text.strip()
+    except Exception:
+        # Transport failure: deterministic default below, flagged via fallback_used.
+        text = ""
     label = "HEALTHY"
     confidence = 0.5
     steps = 0
+    parsed_ok = False
     import json, re
     # count step-like sentences
     for line in text.splitlines():
@@ -42,11 +48,11 @@ def run(case: Case, memory: Any) -> RunResult:
         obj_match = re.search(r"\{[^}]*\}", text)
         if obj_match:
             parsed = json.loads(obj_match.group(0))
-            label = str(parsed.get("label", "HEALTHY"))
-            confidence = float(parsed.get("confidence", 0.5))
-            if label not in ("PD", "HEALTHY"):
-                label = "HEALTHY"
-            confidence = max(0.0, min(1.0, confidence))
+            candidate = str(parsed.get("label", "HEALTHY"))
+            if candidate in ("PD", "HEALTHY"):
+                label = candidate
+                confidence = max(0.0, min(1.0, float(parsed.get("confidence", 0.5))))
+                parsed_ok = True
     except Exception:
         pass
     trace = [{"kind": TRACE_KIND_COT_STEP, "text": text, "data": {"method": "zero_shot_cot"}}]
@@ -57,5 +63,6 @@ def run(case: Case, memory: Any) -> RunResult:
         calls=llm.counts()["calls"],
         tokens=llm.counts()["tokens"],
         cited_values=case.llm_features or {},
+        fallback_used=not parsed_ok,
         trace=trace,
     )

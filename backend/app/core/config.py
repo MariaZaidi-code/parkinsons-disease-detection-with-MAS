@@ -25,9 +25,17 @@ class Settings(BaseModel):
     reports_dir: str = Field(default="reports", alias="REPORTS_DIR")
     knowledge_dir: str = Field(default="knowledge", alias="KNOWLEDGE_DIR")
 
-    # UCI
+    # UCI datasets
+    # DATASET selects the active source: "470" (primary, Sakar et al. 2018)
+    # or "174" (Little et al. 2007, offline fallback). One-line switch.
+    dataset: str = Field(default="470", alias="DATASET")
     uci_parkinsons_id: int = Field(default=470, alias="UCI_PARKINSONS_ID")
     uci_secondary_id: int = Field(default=174, alias="UCI_SECONDARY_ID")
+
+    # LLM transport
+    llm_timeout_s: float = Field(default=60.0, alias="LLM_TIMEOUT_S")
+    llm_max_retries: int = Field(default=3, alias="LLM_MAX_RETRIES")
+    llm_json_mode: bool = Field(default=False, alias="LLM_JSON_MODE")
 
     # ML thresholds
     default_threshold: float = Field(default=0.5, alias="DEFAULT_THRESHOLD")
@@ -49,7 +57,22 @@ def get_settings() -> Settings:
         load_dotenv(override=False)
     except Exception:
         pass
-    return Settings()  # type: ignore[arg-type]
+    # A plain pydantic BaseModel does NOT read os.environ by itself: bind
+    # every field alias that is present in the environment explicitly.
+    # Without this, LLM_MODE=real (etc.) would silently stay at the default.
+    import os
+
+    kwargs: dict[str, object] = {}
+    for name, field in Settings.model_fields.items():
+        alias = field.alias or name
+        if alias in os.environ:
+            kwargs[name] = os.environ[alias]
+    try:
+        return Settings(**kwargs)  # type: ignore[arg-type]
+    except Exception:
+        # Fall back to defaults rather than crash on a malformed value;
+        # a bad env var should not take the whole app down.
+        return Settings()  # type: ignore[arg-type]
 
 
 def reset_settings() -> None:

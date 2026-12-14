@@ -7,6 +7,7 @@ in how they talk to the LLM or the log.
 """
 from __future__ import annotations
 
+import contextvars
 import time
 from typing import Any, Type
 
@@ -20,15 +21,56 @@ from ..core.llm import llm
 from ..ml.ml_agent import ml_agent
 
 PD_DIRECTION = {
+    # UCI 174 vocabulary
     "MDVP:Jitter(%)", "MDVP:Jitter(Abs)", "MDVP:RAP", "MDVP:PPQ", "Jitter:DDP",
     "MDVP:Shimmer", "MDVP:Shimmer(dB)", "Shimmer:APQ3", "Shimmer:APQ5",
     "MDVP:APQ", "Shimmer:DDA", "NHR", "RPDE", "PPE",
+    # UCI 470 vocabulary (higher = more PD-like)
+    "locPctJitter", "locAbsJitter", "rapJitter", "ppq5Jitter", "ddpJitter",
+    "locShimmer", "locDbShimmer", "apq3Shimmer", "apq5Shimmer", "apq11Shimmer",
+    "ddaShimmer", "meanNoiseToHarmHarmonicity",
+    "RPDE", "PPE",
 }
-HEALTHY_DIRECTION = {"HNR", "DFA"}
+HEALTHY_DIRECTION = {
+    # UCI 174 vocabulary
+    "HNR", "DFA",
+    # UCI 470 vocabulary (higher = healthier)
+    "meanAutoCorrHarmonicity", "meanHarmToNoiseHarmonicity", "DFA",
+}
 KEY_FEATURES = (
+    # UCI 174 vocabulary
     "MDVP:Jitter(%)", "MDVP:Shimmer", "NHR", "HNR", "PPE", "RPDE",
     "MDVP:Fo(Hz)", "MDVP:Fhi(Hz)", "MDVP:Flo(Hz)", "DFA",
+    # UCI 470 vocabulary
+    "locPctJitter", "locShimmer", "meanNoiseToHarmHarmonicity",
+    "meanHarmToNoiseHarmonicity", "PPE", "RPDE", "DFA",
+    "meanIntensity", "locAbsJitter", "apq3Shimmer",
 )
+
+# ------------------------------------------------- fallback_used tracking
+# Set when a deterministic fallback decides an answer instead of the LLM;
+# consumed (and cleared) when the RunResult is built, so the flag never
+# leaks across runs. contextvars keep this correct per thread/task.
+_fallback_flag: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "fallback_used", default=False
+)
+
+
+def mark_fallback() -> None:
+    """Record that the current run used a deterministic fallback answer."""
+    _fallback_flag.set(True)
+
+
+def take_fallback() -> bool:
+    """Return and clear the fallback flag (consume-once)."""
+    value = bool(_fallback_flag.get())
+    _fallback_flag.set(False)
+    return value
+
+
+def reset_fallback() -> None:
+    """Clear any stale flag at the start of a run."""
+    _fallback_flag.set(False)
 
 
 # ---------------------------------------------------------------- rendering
@@ -226,6 +268,7 @@ def call_json(
     calls = counts_after["calls"] - counts_before["calls"]
     tokens = counts_after["tokens"] - counts_before["tokens"]
     if parsed is None:
+        mark_fallback()
         log_event(
             tag=f"REASON:{mark}",
             agent="diagnosis",
@@ -403,7 +446,10 @@ def make_result(
     tokens: int,
     cited_values: dict[str, float],
     trace: list[dict[str, Any]],
+    fallback_used: bool = False,
 ) -> RunResult:
+    # OR with the thread-local flag so marks made anywhere in the run are
+    # captured exactly once (take_fallback clears it).
     return RunResult(
         label=label,
         confidence=max(0.0, min(1.0, float(confidence))),
@@ -412,6 +458,7 @@ def make_result(
         tokens=max(0, int(tokens)),
         cited_values=dict(cited_values or {}),
         trace=list(trace or []),
+        fallback_used=bool(fallback_used) or take_fallback(),
     )
 
 

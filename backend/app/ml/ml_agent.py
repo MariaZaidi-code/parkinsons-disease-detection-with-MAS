@@ -18,7 +18,7 @@ import pandas as pd
 from ..core.config import settings
 from ..core.contract import MLResult
 from ..core.shared_state import state
-from .features import prepare, build_case, LLM_VIEW_FEATURES
+from .features import prepare, build_case, llm_view_features
 
 
 MODELS_DIR = settings.models_dir
@@ -164,7 +164,7 @@ class _MLAgent:
         if not reps:
             return []
         # feature vector over LLM view for distance
-        feats = list(target_ml.keys()) if target_ml else LLM_VIEW_FEATURES
+        feats = list(target_ml.keys()) if target_ml else llm_view_features()
         def vec(cc):
             return np.array([float(cc.get("ml_features", {}).get(f, 0.0)) for f in feats], dtype=float)
         tv = vec(c)

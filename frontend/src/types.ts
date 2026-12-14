@@ -27,7 +27,8 @@ export type CaseItem = {
   case_id: string;
   subject_id: string;
   recording_id: string;
-  label: Label;
+  /** Gold label — only present when the API was called with ?reveal=1. */
+  label?: Label;
 };
 
 export type MessageItem = {
@@ -41,7 +42,7 @@ export type MessageItem = {
 
 export type EvalRow = {
   method: string;
-  stub: string;
+  implementation: string;
   accuracy: number;
   balanced_accuracy: number;
   pd_recall: number;
@@ -52,6 +53,7 @@ export type EvalRow = {
   llm_calls: number;
   tokens: number;
   hallucination_rate: string;
+  fallback_rate: number;
 };
 
 export type ChartData = {
@@ -90,17 +92,30 @@ export type TraceFeedEntry = {
 };
 
 export type DiagnosticMetrics = {
+  /** Case/subject id of the last run, or '—' before any run. */
   patientId: string;
-  riskProbability: number;
+  /** PD probability of the last run; null until a run completes. */
+  riskProbability: number | null;
   riskLabel: string;
   riskSubtext: string;
-  tremorHz: number;
-  pitchVarianceHz: number;
-  snrDb: number;
-  jitterPct: number;
-  shimmerPct: number;
+  /** Real biomarker values cited by the last run (empty before a run). */
+  cited: Record<string, number>;
   busMessages: number;
   accuracyPct: number | null;
+};
+
+export type AskResponse = {
+  question: string;
+  answer: string;
+  sources: string[];
+  mode: string;
+  fallback_used: boolean;
+};
+
+export type SessionItem = {
+  session_id: string;
+  path: string;
+  mtime: number;
 };
 
 export type RequirementItem = {

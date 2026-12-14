@@ -125,8 +125,6 @@ export async function triggerBackendRun(
 
     const pd = r.label === "PD";
     const cited = r.cited_values ?? {};
-    const jitter = typeof cited["MDVP:Jitter(%)"] === "number" ? (cited["MDVP:Jitter(%)"] as number) : 1.84;
-    const shimmer = typeof cited["MDVP:Shimmer"] === "number" ? (cited["MDVP:Shimmer"] as number) * 100 : 4.12;
 
     const feed: import("./types").TraceFeedEntry[] = (r.trace ?? []).map((t: any, i: number) => {
       const agentId = traceAgentOf(t.kind);
@@ -160,12 +158,11 @@ export async function triggerBackendRun(
       metrics: {
         patientId: target.subject_id || target.case_id,
         riskProbability: pd ? r.confidence * 100 : (1 - r.confidence) * 100,
-        riskLabel: pd ? "POSITIVE BIOMARKER INDEX" : "NEGATIVE BIOMARKER INDEX",
+        riskLabel: pd ? "PD-LIKE SIGNATURE" : "NO PD SIGNATURE",
         riskSubtext: pd
-          ? `Acoustic signature consistent with PD - ${method.toUpperCase()} consensus`
-          : `No positive biomarker signature - ${method.toUpperCase()} consensus`,
-        jitterPct: Number(jitter.toFixed(2)),
-        shimmerPct: Number(shimmer.toFixed(2)),
+          ? `Model confidence ${(r.confidence * 100).toFixed(1)}% — ${method.toUpperCase()} reasoning over cited biomarkers`
+          : `Model confidence ${((1 - r.confidence) * 100).toFixed(1)}% for healthy — ${method.toUpperCase()} reasoning over cited biomarkers`,
+        cited,
       },
       traces: feed,
       reportMarkdown: md,
@@ -177,4 +174,32 @@ export async function triggerBackendRun(
   } catch {
     return null;
   }
+}
+
+/** Ask a RAG-grounded question (POST /api/ask; Gemini in real mode). */
+export async function askQuestion(
+  question: string,
+  caseId?: string | null,
+): Promise<import("./types").AskResponse> {
+  const r = await fetch(`${BASE}/api/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, case_id: caseId ?? null }),
+  });
+  if (!r.ok) throw new Error(`ask ${r.status}`);
+  return r.json();
+}
+
+/** List replayable reflection-report sessions (GET /api/sessions). */
+export async function getSessions(): Promise<{ sessions: import("./types").SessionItem[]; count: number }> {
+  const r = await fetch(`${BASE}/api/sessions`);
+  if (!r.ok) throw new Error(`sessions ${r.status}`);
+  return r.json();
+}
+
+/** Fetch one session's reflection report (GET /api/report/{id}). */
+export async function getSessionReport(sessionId: string): Promise<{ content: string }> {
+  const r = await fetch(`${BASE}/api/report/${encodeURIComponent(sessionId)}`);
+  if (!r.ok) throw new Error(`report ${r.status}`);
+  return r.json();
 }

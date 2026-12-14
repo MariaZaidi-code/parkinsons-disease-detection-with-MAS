@@ -17,26 +17,56 @@ def run(case: Case, memory: Any) -> RunResult:
     import json, re
     for i, p in enumerate(prompts):
         messages = [{"role": "user", "content": p}]
-        result = llm.chat(messages, temperature=0.7, json_schema=None, tag="self_consistency", sample_index=i)
-        text = result.text.strip()
+        try:
+            result = llm.chat(messages, temperature=0.7, json_schema=None, tag="self_consistency", sample_index=i)
+            text = result.text.strip()
+        except Exception:
+            # Transport failure for this sample: record it and cast NO vote
+            # (a defaulted label would be a fake LLM vote).
+            all_texts.append("(llm unavailable for this sample)")
+            continue
         all_texts.append(text)
         steps += sum(1 for line in text.splitlines() if line.strip())
-        label = "HEALTHY"
-        conf = 0.5
         try:
             m = re.search(r"\{[^}]*\}", text)
             if m:
                 parsed = json.loads(m.group(0))
-                label = str(parsed.get("label", "HEALTHY"))
-                conf = float(parsed.get("confidence", 0.5))
-                if label not in ("PD", "HEALTHY"):
-                    label = "HEALTHY"
-                conf = max(0.0, min(1.0, conf))
+                candidate = str(parsed.get("label", "HEALTHY"))
+                if candidate in ("PD", "HEALTHY"):
+                    votes.append(candidate)
+                    confs.append(max(0.0, min(1.0, float(parsed.get("confidence", 0.5)))))
         except Exception:
             pass
-        votes.append(label)
-        confs.append(conf)
-    # majority vote
+
+    if not votes:
+        # No usable LLM answer at all: deterministic range-based fallback.
+        from .common import evidence_summary
+
+        summary = evidence_summary(case)
+        trace = [
+            {
+                "kind": TRACE_KIND_COT_STEP,
+                "text": "\n---\n".join(all_texts),
+                "data": {"method": "self_consistency", "runs": len(prompts), "votes": 0},
+            },
+            {
+                "kind": TRACE_KIND_VOTE,
+                "text": "no usable LLM votes; deterministic range-based answer used",
+                "data": {"vote_split": {"PD": 0, "HEALTHY": 0}, "fallback": True},
+            },
+        ]
+        return RunResult(
+            label=str(summary["label"]),
+            confidence=float(summary["confidence"]),
+            steps=steps,
+            calls=llm.counts()["calls"],
+            tokens=llm.counts()["tokens"],
+            cited_values=dict(summary["cited_values"]),
+            fallback_used=True,
+            trace=trace,
+        )
+
+    # majority vote over usable votes
     pd_votes = votes.count("PD")
     healthy_votes = votes.count("HEALTHY")
     if pd_votes > healthy_votes:
@@ -54,7 +84,11 @@ def run(case: Case, memory: Any) -> RunResult:
     confidence = sum(label_confs) / len(label_confs) if label_confs else 0.5
     vote_split = {"PD": pd_votes, "HEALTHY": healthy_votes}
     trace = [
-        {"kind": TRACE_KIND_COT_STEP, "text": "\n---\n".join(all_texts), "data": {"method": "self_consistency", "runs": 5}},
+        {
+            "kind": TRACE_KIND_COT_STEP,
+            "text": "\n---\n".join(all_texts),
+            "data": {"method": "self_consistency", "runs": len(prompts), "votes": len(votes)},
+        },
         {"kind": TRACE_KIND_VOTE, "text": f"vote split {vote_split}; winner {label}", "data": vote_split},
     ]
     return RunResult(
@@ -64,5 +98,6 @@ def run(case: Case, memory: Any) -> RunResult:
         calls=llm.counts()["calls"],
         tokens=llm.counts()["tokens"],
         cited_values=case.llm_features or {},
+        fallback_used=False,
         trace=trace,
     )

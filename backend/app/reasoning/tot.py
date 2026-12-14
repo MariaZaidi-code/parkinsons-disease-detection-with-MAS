@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Tree of Thought (registry key ``tot``).
 
 Three branches are proposed (PD, HEALTHY, UNCERTAIN). Each branch receives an
@@ -25,6 +23,7 @@ from .common import (
     log_reason,
     log_stop,
     make_result,
+    mark_fallback,
     render_features,
     render_ml,
     sanitize_evidence,
@@ -129,6 +128,7 @@ def run(case: Case, memory: Any) -> RunResult:
         reason = parsed.reason or "selected by the LLM from the branch feasibility scores"
         source = "llm"
     else:
+        mark_fallback()
         fallback_branches, best, reason = _fallback(case)
         branch_models = [TotBranch.model_validate(b) for b in fallback_branches]
         source = "fallback"

@@ -1,4 +1,4 @@
-﻿# Architecture â€” parkinsons.mas
+﻿# Architecture — parkinsons-mas
 
 Multi-agent system that screens Parkinson's disease from voice features and
 compares reasoning methods. Rameen owns data/ML/infrastructure/UI/evaluation;
@@ -31,6 +31,26 @@ flowchart TD
     Logs[(logs/messages.jsonl)] <--> Bus
 ```
 
+## HTTP API (FastAPI `app/api.py`)
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/health` | Status + active `LLM_MODE` |
+| `GET /api/llm/status?probe=0\|1` | LLM readiness: mode/model/counts + one tiny live JSON probe |
+| `GET /api/cases[?reveal=1]` | Case list; gold `label` hidden unless `reveal=1` (honest evaluation) |
+| `POST /api/run` | Run one case (`{case_id, method}`) through the pipeline |
+| `POST /api/stop` | Human stop via `CancelToken` |
+| `GET /api/stream` | SSE: bus messages + tagged events |
+| `GET /api/memory` | Memory snapshot (sensory / short-term / episodic + used entries) |
+| `GET /api/tracker` | Requirement gates derived only from `logs/events.jsonl` (loops, stop reasons, reflection …) |
+| `GET /api/results` | `results.csv` rows + `results.md` + generated `interpretation` + `eval_meta` |
+| `GET /api/report/{session}` | Write/fetch the log-only reflection report (replay) |
+| `GET /api/sessions` | List written reflection reports (replay view) |
+| `GET /api/methods` | Registered reasoning methods |
+| `GET /api/rag?q=&k=` | Raw RAG retrieval |
+| `POST /api/ask` | RAG Q&A (`{question, case_id?}`) — Gemini in real mode, honest `fallback_used` when unreachable |
+| `GET /api/docs/architecture` | This document |
+
 ## Layers
 
 - **Message bus** (`core/message_bus.py`): direct send, request, broadcast,
@@ -54,15 +74,23 @@ flowchart TD
   `few_shot_cot`, `self_consistency`, `ml_only` (Rameen); `tot`, `react`,
   `tot_react`, `react_reflection` (Qaim). Each `run(case, memory) ->
   RunResult`.
-- **Critic â†’ Diagnosis loop** (Qaim): `critic.review()` returns
+- **Critic → Diagnosis loop** (Qaim): `critic.review()` returns
   `{approved, issues, feedback, hallucinations}`; diagnosis orchestrator drives
   revisions and reports stop reasons.
 
 ## Data / ML
 
-- UCI ID 470 (Sakar et al. 2018) via `ucimlrepo`, fallback CSV/synthetic.
-- Splits grouped by subject id (StratifiedGroupKFold / LOSO); no leakage.
-- Scaling / feature-selection / threshold / class weights fit inside folds.
+- Primary source: UCI ID 470 *Parkinson's Disease Classification* (Sakar et
+  al. 2018), vendored at `backend/data/uci_470_pd_speech.csv` (756
+  recordings, 252 subjects, 752 features + gender). Offline fallback: UCI
+  ID 174 (Little et al. 2007) at `backend/data/uci_174_parkinsons.csv` (195
+  recordings, 32 subjects). Selected by `DATASET=470|174`; loaders normalise
+  both to one schema (`name`, `subject_id`, `status`, features).
+- Dataset facts (recordings, subjects, class counts) are computed from the
+  loaded file (`features.dataset_facts`) and stored in `models/meta.json`.
+- Splits grouped by subject id (StratifiedGroupKFold repeated / LOSO); no
+  leakage. Scaling / feature-selection / threshold / class weights fit
+  inside folds.
 - `backend/app/ml/train.py` records baseline vs each improvement in
   `results/ml_experiments.json`.
 

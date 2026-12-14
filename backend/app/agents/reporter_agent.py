@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Reporter agent: writes a reflection report from logs only.
 
 ``write_report(session_id)`` reads ``logs/messages.jsonl``, ``logs/events.jsonl``,
@@ -14,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -122,7 +121,10 @@ def _pick(entries: list[dict[str, Any]], predicate, limit: int = 12) -> list[dic
 def write_report(session_id: str) -> str:
     reports_dir = _reports_dir()
     os.makedirs(reports_dir, exist_ok=True)
-    path = os.path.join(reports_dir, f"reflection_{session_id}.md")
+    # Case ids contain "::" which is illegal in Windows filenames — sanitise
+    # the filename only; the raw session_id stays inside the report content.
+    safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", session_id) or "session"
+    path = os.path.join(reports_dir, f"reflection_{safe_id}.md")
 
     report_event_id = log_event(
         tag="REFLECTION",

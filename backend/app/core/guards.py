@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Schema validation, LLM JSON parsing and grounding checks.
 
 Owned by Qaim. Three jobs:
@@ -153,6 +151,7 @@ def guard_output(result: RunResult | dict[str, Any]) -> RunResult:
         tokens=max(0, int(validated.tokens)),
         cited_values=dict(validated.cited_values),
         trace=list(validated.trace),
+        fallback_used=bool(getattr(validated, "fallback_used", False)),
     )
 
 

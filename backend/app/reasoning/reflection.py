@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """ReAct + Reflection (registry key ``react_reflection``).
 
 The ReAct answer is reviewed by the Critic. If it is not approved, the concrete
@@ -31,6 +29,7 @@ from .common import (
     log_reason,
     log_stop,
     make_result,
+    mark_fallback,
     render_features,
     render_ml,
     top_evidence,
@@ -105,6 +104,7 @@ def revise(case: Case, result: RunResult, review: Any, revision_number: int = 1)
     """
     revised, calls, tokens = _revise_with_llm(case, result, review)
     if revised is None:
+        mark_fallback()
         revised = _fallback_revision(case, review)
     trace = list(result.trace)
     trace.append(
@@ -135,6 +135,7 @@ def revise(case: Case, result: RunResult, review: Any, revision_number: int = 1)
             tokens=result.tokens + tokens,
             cited_values=grounded_citations(revised.cited_values, case) or top_evidence(case),
             trace=trace,
+            fallback_used=result.fallback_used,
         ),
         calls,
         tokens,
@@ -205,6 +206,7 @@ def run(case: Case, memory: Any) -> RunResult:
         tokens=tokens,
         cited_values=result.cited_values,
         trace=trace,
+        fallback_used=result.fallback_used,
     )
     log_reason(
         "react_reflection",

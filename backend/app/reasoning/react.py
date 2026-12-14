@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """ReAct reasoning (registry key ``react``).
 
 Thought -> Action -> Observation. The available tools are the contract tools
@@ -45,6 +43,7 @@ from .common import (
     log_reason,
     log_stop,
     make_result,
+    mark_fallback,
     memory_context,
     now,
     render_features,
@@ -356,6 +355,7 @@ def run_react_core(
         stop_reason = "max_steps"
 
     if final is None:
+        mark_fallback()
         label, confidence, cited = _final_from_summary(case)
         if stop_reason in ("timeout", "human_stop"):
             confidence = min(confidence, 0.5)

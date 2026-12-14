@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Critic agent: reflection, evidence checks and grounding.
 
 ``review(case, result)`` checks a diagnosis against the ML model, the LLM-view

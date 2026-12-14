@@ -31,13 +31,17 @@ import {
 } from './api';
 import MessageLog from './components/MessageLog';
 import RequirementTracker from './components/RequirementTracker';
+import MemoryPanels from './components/MemoryPanels';
+import AskPanel from './components/AskPanel';
+import ReplayPanel from './components/ReplayPanel';
 import PageEvaluation from './pages/Evaluation';
 
 const TABS = [
   'Simulation Map',
   'Multi-Agent Bus',
-  'Telemetry',
   'Reasoning Logs',
+  'Memory & Replay',
+  'Ask & Explain',
   'Evaluation Reports',
 ] as const;
 type Tab = (typeof TABS)[number];
@@ -47,56 +51,56 @@ const INITIAL_AGENTS: AgentInfo[] = [
     id: 'data',
     botName: 'DATA_BOT',
     title: 'DATA AGENT',
-    roleSubtitle: 'Audio Ingestion • Jitter 1.84% • Shimmer 4.12%',
-    status: 'ACTIVE',
-    progress: 100,
+    roleSubtitle: 'Loads case features + retrieves RAG evidence',
+    status: 'IDLE',
+    progress: 0,
     colorHex: '#00E5FF',
     accentClass: 'border-cyan-500/50 shadow-cyan-500/10',
-    metricSummary: '24kHz UCI Acoustic Stream',
+    metricSummary: 'uci_470_pd_speech.csv',
   },
   {
     id: 'ml',
     botName: 'ML_BOT',
     title: 'ML AGENT',
-    roleSubtitle: 'Ensemble RF • Feature Vector Extract • 42 Biomarkers',
-    status: 'PROCESSING',
-    progress: 88,
+    roleSubtitle: 'Random-forest probability on cited features',
+    status: 'IDLE',
+    progress: 0,
     colorHex: '#FF2A85',
     accentClass: 'border-pink-500/50 shadow-pink-500/10',
-    metricSummary: 'RF + Ensemble Prob: 0.78',
+    metricSummary: 'subject-grouped model',
   },
   {
     id: 'diagnosis',
     botName: 'DIAGNOSIS AGENT',
     title: 'DIAGNOSIS AGENT',
-    roleSubtitle: 'Reasoning Mode: Tree-of-Thought (ToT) • Cons. 94.8%',
-    status: 'REASONING',
-    progress: 92,
+    roleSubtitle: 'Bounded reasoning loop (ToT) with stop reasons',
+    status: 'IDLE',
+    progress: 0,
     colorHex: '#8B5CF6',
     accentClass: 'border-violet-500/50 shadow-violet-500/10',
-    metricSummary: 'ToT Multi-Branch Synthesis',
+    metricSummary: 'method: tot',
   },
   {
     id: 'critic',
     botName: 'CRITIC AGENT',
     title: 'CRITIC AGENT',
-    roleSubtitle: 'Policy Audit • Cross-Agent Verification • Passed',
-    status: 'AUDITING',
-    progress: 96,
+    roleSubtitle: 'Evidence + policy audit before any answer ships',
+    status: 'IDLE',
+    progress: 0,
     colorHex: '#F59E0B',
     accentClass: 'border-amber-500/50 shadow-amber-500/10',
-    metricSummary: 'Clinical Guardrails Verified',
+    metricSummary: 'grounding checks',
   },
   {
     id: 'reporter',
     botName: 'REPORTER AGENT',
     title: 'REPORTER AGENT',
-    roleSubtitle: 'EHR Report Compilation • Markdown Ready',
-    status: 'READY',
-    progress: 100,
+    roleSubtitle: 'Writes the reflection report from logs only',
+    status: 'IDLE',
+    progress: 0,
     colorHex: '#10B981',
     accentClass: 'border-emerald-500/50 shadow-emerald-500/10',
-    metricSummary: 'Structured Summary Sealed',
+    metricSummary: 'reports/',
   },
 ];
 
@@ -108,63 +112,14 @@ const AGENT_LABELS: Record<AgentId, string> = {
   reporter: 'Reporter Agent',
 };
 
-const TRACKER_LABELS: Record<string, string> = {
-  'Communication (3 mechanisms)': 'Multi-Agent Bus Connected',
-  Coordination: 'Multi-Agent Consensus Achieved',
-  Observation: 'Audio Baseline Ingestion Passed',
-  Reasoning: 'Reasoning Methods Executed',
-  Loops: 'Bounded Loops With Stop Reasons',
-  Adaptation: 'Policy Adaptation Active',
-  Memory: 'Memory Layers Wired',
-  Reflection: 'Reflection Events Logged',
-  'Hallucination guard': 'Critic Hallucination Guard',
-  RAG: 'RAG Biomarker Sync Complete',
-};
+const INITIAL_FEED: TraceFeedEntry[] = [];
 
-const INITIAL_FEED: TraceFeedEntry[] = [
-  {
-    id: 't1',
-    timestamp: '00:02',
-    agentId: 'data',
-    agentLabel: 'Data Agent',
-    message: 'Voice audio sample ingested successfully (Jitter: 1.84%, Shimmer: 4.12%)',
-  },
-  {
-    id: 't2',
-    timestamp: '00:08',
-    agentId: 'ml',
-    agentLabel: 'ML Agent',
-    message: 'Extracted 42 acoustic markers; RF Ensemble prediction = 0.78',
-  },
-  {
-    id: 't3',
-    timestamp: '00:15',
-    agentId: 'diagnosis',
-    agentLabel: 'Diagnosis Agent',
-    message: 'Initiated Tree-of-Thought (ToT); evaluated vocal tremor vs fatigue',
-  },
-  {
-    id: 't4',
-    timestamp: '00:22',
-    agentId: 'critic',
-    agentLabel: 'Critic Agent',
-    message: 'Validated clinical guidelines & policy guardrails; bias check passed',
-  },
-  {
-    id: 't5',
-    timestamp: '00:30',
-    agentId: 'reporter',
-    agentLabel: 'Reporter Agent',
-    message: 'Generated clinical summary report ready for physician review',
-  },
-];
+const DEFAULT_REPORT = `# No report yet
 
-const DEFAULT_REPORT = `# PARKINSON'S MAS // CLINICAL DIAGNOSTIC SUMMARY
-
-- **Patient ID:** PX-8842-A
-- **Status:** Awaiting first simulation run — click the center stage to run the multi-agent pipeline.
-- **Pipeline:** data → ml → diagnosis (ToT) → critic → reporter
-- **Guardrails:** Critic policy audit + grounded citations
+- Pick a case in the header and press **RUN** (or click the 3D prompt).
+- The report is then generated from that run: prediction, cited biomarkers,
+  critic verdict, stop reason and memory entries — every claim carries its
+  log id.
 
 > Decision-support prototype, NOT a medical device.`;
 
@@ -187,17 +142,14 @@ export function App() {
   const [requirements, setRequirements] = useState<RequirementItem[]>([]);
   const [eventTick, setEventTick] = useState(0);
   const [mock, setMock] = useState(false);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [fps, setFps] = useState(60);
   const [metrics, setMetrics] = useState<DiagnosticMetrics>({
-    patientId: 'PX-8842-A',
-    riskProbability: 74.8,
-    riskLabel: 'POSITIVE BIOMARKER INDEX',
-    riskSubtext: 'Moderate-High Acoustic Neuro-Marker Signature',
-    tremorHz: 3.2,
-    pitchVarianceHz: 14.8,
-    snrDb: 28.4,
-    jitterPct: 1.84,
-    shimmerPct: 4.12,
+    patientId: '—',
+    riskProbability: null,
+    riskLabel: 'NO RUN YET',
+    riskSubtext: 'Pick a case in the header and press RUN to diagnose it',
+    cited: {},
     busMessages: 0,
     accuracyPct: null,
   });
@@ -216,6 +168,7 @@ export function App() {
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const feedRef = useRef<TraceFeedEntry[]>(feed);
   feedRef.current = feed;
+  const seenMsgIds = useRef<Set<string>>(new Set());
 
   // Case list for the header selector (GET /api/cases)
   useEffect(() => {
@@ -244,8 +197,10 @@ export function App() {
     (async () => {
       try {
         const h = await getHealth();
+        setBackendOnline(true);
         setMock(String(h.llm_mode).toLowerCase() === 'mock');
       } catch {
+        setBackendOnline(false);
         setMock(true);
       }
       try {
@@ -270,7 +225,7 @@ export function App() {
         if (cancelled) return;
         const items: RequirementItem[] = (t.items ?? []).map((it: any, i: number) => ({
           id: `req-${i}`,
-          label: TRACKER_LABELS[it.item] ?? it.item,
+          label: it.item,
           passed: it.status === 'done',
         }));
         setRequirements(items.slice(0, 5));
@@ -303,8 +258,13 @@ export function App() {
           return;
         }
         if (ev.sender || ev.type) {
-          setMessages((prev) => [...prev, ev as MessageItem]);
-          setMetrics((m) => ({ ...m, busMessages: m.busMessages + 1 }));
+          // Dedupe by id: an SSE replay/reconnect must not double-count messages.
+          const isNew = !ev.id || !seenMsgIds.current.has(ev.id);
+          if (ev.id) seenMsgIds.current.add(ev.id);
+          if (isNew) {
+            setMessages((prev) => [...prev, ev as MessageItem]);
+            setMetrics((m) => ({ ...m, busMessages: m.busMessages + 1 }));
+          }
         }
         if (ev.type === 'event' && ev.payload) {
           setEventTick((t) => t + 1);
@@ -317,7 +277,11 @@ export function App() {
             agentLabel: AGENT_LABELS[agentId],
             message: `[${p.tag}] ${p.detail}`,
           };
-          setFeed((prev) => [entry, ...prev].slice(0, 60));
+          setFeed((prev) =>
+            prev.some((f) => f.id === entry.id)
+              ? prev
+              : [entry, ...prev].slice(0, 60),
+          );
           setAgents((prev) =>
             prev.map((a) =>
               a.id === agentId
@@ -390,7 +354,8 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${metrics.patientId}_mas_ehr_export.json`;
+    const safeId = metrics.patientId.replace(/[^\w.-]+/g, '_');
+    a.download = `${safeId}_mas_ehr_export.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -424,7 +389,10 @@ export function App() {
   const circumference = 2 * Math.PI * radius;
   const arcFraction = 0.75; // 270 degree gauge
   const strokeDasharray = `${circumference * arcFraction} ${circumference}`;
-  const filledLength = circumference * arcFraction * (metrics.riskProbability / 100);
+  const filledLength =
+    circumference * arcFraction * ((metrics.riskProbability ?? 0) / 100);
+  const citedEntries = Object.entries(metrics.cited).slice(0, 6);
+  const activeAgents = agents.filter((a) => a.status !== 'IDLE').length;
 
   const visibleFeed = selectedAgentId
     ? feed.filter((f) => f.agentId === selectedAgentId)
@@ -448,13 +416,33 @@ export function App() {
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2 ml-3 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            SIMULATION LIVE // {agents.filter((a) => a.status !== 'IDLE').length} ACTIVE AGENTS
+          <div className="hidden lg:flex items-center gap-2 ml-3 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                backendOnline === false
+                  ? 'bg-rose-400'
+                  : activeAgents > 0
+                    ? 'bg-emerald-400 animate-pulse'
+                    : 'bg-slate-500'
+              }`}
+            />
+            {backendOnline === false
+              ? 'BACKEND OFFLINE'
+              : activeAgents > 0
+                ? `RUNNING // ${activeAgents} ACTIVE AGENTS`
+                : 'IDLE // PICK A CASE & RUN'}
           </div>
-          {mock && (
+          {backendOnline === false ? (
+            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-rose-950/60 border border-rose-500/40 text-[10px] font-mono text-rose-300">
+              API OFFLINE
+            </div>
+          ) : mock ? (
             <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-amber-950/60 border border-amber-500/40 text-[10px] font-mono text-amber-300">
-              MOCK LLM
+              LLM: MOCK (no API key)
+            </div>
+          ) : (
+            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
+              LLM: GEMINI LIVE
             </div>
           )}
         </div>
@@ -493,21 +481,33 @@ export function App() {
               <select
                 value={selectedCaseId ?? ''}
                 onChange={(e) => setSelectedCaseId(e.target.value || null)}
-                className="bg-transparent text-violet-200 outline-none cursor-pointer max-w-[9rem] truncate"
-                title="Select the case the pipeline will diagnose"
+                className="bg-transparent text-violet-200 outline-none cursor-pointer max-w-[11rem] truncate"
+                title="Select the case the pipeline will diagnose (gold label hidden until after the run)"
               >
                 {caseOptions.map((c) => (
                   <option key={c.case_id} value={c.case_id} className="bg-slate-900 text-slate-200">
-                    {c.case_id} · {c.label}
+                    {c.case_id}
                   </option>
                 ))}
               </select>
             </label>
           ) : (
             <span className="px-2 py-1 rounded bg-violet-950/60 border border-violet-500/30 text-[11px] font-mono text-violet-300">
-              {metrics.patientId}
+              {backendOnline === false ? 'NO CASES (API offline)' : 'LOADING CASES…'}
             </span>
           )}
+          <button
+            onClick={handleStartSimulation}
+            disabled={running || !selectedCaseId}
+            className={`px-3 py-1 rounded text-[11px] font-bold tracking-wider transition disabled:opacity-40 disabled:cursor-not-allowed ${
+              running
+                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/30'
+            }`}
+            title="Run the multi-agent pipeline on the selected case"
+          >
+            {running ? 'RUNNING…' : 'RUN'}
+          </button>
         </div>
       </header>
 
@@ -544,8 +544,9 @@ export function App() {
                 <div
                   key={agent.id}
                   onClick={() => {
+                    // Selecting an agent only highlights/filters — it never
+                    // moves the camera (camera motion is explicit only).
                     setSelectedAgentId(agent.id);
-                    setCameraPreset('focus');
                   }}
                   className={`p-3 rounded-xl bg-[#0E1422]/90 border transition-all cursor-pointer ${
                     isSelected
@@ -623,8 +624,9 @@ export function App() {
               hasStarted={hasStarted}
               isMuted={isMuted}
               onSelectAgent={(id) => {
+                // Selection never forces a camera move (explicit camera
+                // buttons only) — fixes the jumping-camera complaint.
                 setSelectedAgentId(id);
-                if (id) setCameraPreset('focus');
               }}
               onTogglePlay={() => setIsPlaying((p) => !p)}
               onStartSimulation={handleStartSimulation}
@@ -699,7 +701,12 @@ export function App() {
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
                     <span className="text-xl font-extrabold text-white">
-                      {metrics.riskProbability.toFixed(1)}%
+                      {metrics.riskProbability != null
+                        ? `${metrics.riskProbability.toFixed(1)}%`
+                        : '—'}
+                    </span>
+                    <span className="text-[8px] font-mono text-slate-400 mt-0.5">
+                      {metrics.riskProbability != null ? 'PD PROB' : 'NO RUN'}
                     </span>
                   </div>
                 </div>
@@ -714,40 +721,28 @@ export function App() {
                 </div>
               </div>
 
-              {/* 3 Acoustic Sub-Metrics */}
-              <div className="grid grid-cols-3 gap-2 mt-3">
-                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase">Tremor Freq</div>
-                  <div className="text-xs font-bold font-mono text-cyan-300 mt-0.5">
-                    {metrics.tremorHz} Hz
+              {/* Real biomarker values cited by the last run (no invented numbers) */}
+              <div className="grid grid-cols-2 gap-2 mt-3">
+                {citedEntries.length === 0 ? (
+                  <div className="col-span-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-500 leading-snug">
+                    No biomarkers cited yet — run a case to see the real feature
+                    values the model actually used.
                   </div>
-                </div>
-                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase">Pitch Var</div>
-                  <div className="text-xs font-bold font-mono text-pink-400 mt-0.5">
-                    {metrics.pitchVarianceHz} Hz
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase">Signal SNR</div>
-                  <div className="text-xs font-bold font-mono text-emerald-400 mt-0.5">
-                    {metrics.snrDb} dB
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2 mt-2">
-                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase">Jitter</div>
-                  <div className="text-xs font-bold font-mono text-cyan-300 mt-0.5">
-                    {metrics.jitterPct} %
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase">Shimmer</div>
-                  <div className="text-xs font-bold font-mono text-pink-400 mt-0.5">
-                    {metrics.shimmerPct} %
-                  </div>
-                </div>
+                ) : (
+                  citedEntries.map(([k, v]) => (
+                    <div key={k} className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                      <div
+                        className="text-[9px] text-slate-400 uppercase truncate"
+                        title={k}
+                      >
+                        {k}
+                      </div>
+                      <div className="text-xs font-bold font-mono text-cyan-300 mt-0.5">
+                        {v}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -765,13 +760,17 @@ export function App() {
                 )}
               </div>
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                {visibleFeed.length === 0 && (
+                  <div className="p-3 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-[11px] text-slate-500 leading-snug">
+                    No reasoning events yet. Press <span className="text-cyan-400 font-bold">RUN</span> in
+                    the header — every step (observe, RAG, reasoning, critic,
+                    loop stop) streams here live.
+                  </div>
+                )}
                 {visibleFeed.map((item) => (
                   <div
                     key={item.id}
-                    onClick={() => {
-                      setSelectedAgentId(item.agentId);
-                      setCameraPreset('focus');
-                    }}
+                    onClick={() => setSelectedAgentId(item.agentId)}
                     className={`p-2 rounded-lg bg-slate-950/90 border border-slate-800/80 border-l-2 ${
                       traceBorderColor[item.agentId]
                     } cursor-pointer hover:bg-slate-900 transition`}
@@ -823,10 +822,29 @@ export function App() {
         </main>
       )}
 
-      {activeTab === 'Telemetry' && (
+      {activeTab === 'Memory & Replay' && (
         <main className="flex-1 p-3 overflow-y-auto">
-          <div className="max-w-4xl mx-auto w-full">
+          <div className="max-w-6xl mx-auto w-full space-y-3">
+            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
+              Loops, adaptation &amp; requirement gates — live from logs/events.jsonl
+            </div>
             <RequirementTracker refreshToken={eventTick} />
+            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
+              Three-layer memory — live from GET /api/memory
+            </div>
+            <MemoryPanels />
+            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
+              Replay — reflection reports from past sessions
+            </div>
+            <ReplayPanel />
+          </div>
+        </main>
+      )}
+
+      {activeTab === 'Ask & Explain' && (
+        <main className="flex-1 p-3 overflow-y-auto">
+          <div className="max-w-3xl mx-auto w-full">
+            <AskPanel caseId={selectedCaseId} caseRunning={running} />
           </div>
         </main>
       )}
@@ -835,10 +853,19 @@ export function App() {
         <main className="flex-1 p-3 overflow-hidden">
           <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
             <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Reasoning Logs — tagged events from logs/events.jsonl</span>
+              <span>Reasoning timeline — tagged events from logs/events.jsonl</span>
               <span className="text-[10px] font-mono text-cyan-400">{feed.length} entries</span>
             </div>
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {feed.length === 0 && (
+                <div className="p-4 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-xs text-slate-500 leading-relaxed">
+                  The timeline is empty because nothing has run yet. Press{' '}
+                  <span className="text-cyan-400 font-bold">RUN</span> in the header:
+                  every OBSERVE / RAG / REASON / LOOP / STOP / REFLECTION event
+                  appears here in order, with its agent and log id — this is the
+                  assignment&apos;s timeline view.
+                </div>
+              )}
               {feed.map((item) => (
                 <div
                   key={item.id}

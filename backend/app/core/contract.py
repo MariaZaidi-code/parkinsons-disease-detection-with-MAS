@@ -127,6 +127,10 @@ class RunResult(BaseModel):
     tokens: int = 0
     cited_values: dict[str, float] = Field(default_factory=dict)
     trace: list[dict[str, Any]] = Field(default_factory=list)
+    fallback_used: bool = Field(
+        default=False,
+        description="True when a deterministic fallback decided the answer instead of the LLM",
+    )
 
 
 class RunRequest(BaseModel):

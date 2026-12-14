@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-12-14T12:52:28",
+  "mode": "mock",
+  "n_cases": 20,
+  "repeats": 3,
+  "subjects": [
+    "s136",
+    "s148",
+    "s17",
+    "s194",
+    "s201",
+    "s223",
+    "s234",
+    "s24",
+    "s246",
+    "s35",
+    "s58",
+    "s8"
+  ],
+  "dataset": "470",
+  "data_source": "vendored UCI CSV (data\\uci_470_pd_speech.csv)",
+  "dataset_facts": {
+    "dataset": "470",
+    "dataset_name": "Parkinson's Disease Classification",
+    "citation": "Sakar et al. 2018, UCI ID 470, CC BY 4.0",
+    "source": "vendored UCI CSV (data\\uci_470_pd_speech.csv)",
+    "recordings": 756,
+    "subjects": 252,
+    "n_features": 752,
+    "recordings_pd": 564,
+    "recordings_healthy": 192,
+    "subjects_pd": 188,
+    "subjects_healthy": 64,
+    "subjects_mixed": 0,
+    "class_balance_recording": {
+      "pd": 564,
+      "healthy": 192
+    },
+    "gender_counts": {
+      "1": 390,
+      "0": 366
+    }
+  },
+  "wall_s": 68.95,
+  "total_llm_calls": 1956,
+  "total_tokens": 1322676
+}

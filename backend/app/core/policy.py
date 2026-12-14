@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Adaptation policy: threshold, mandatory tools and preferred method.
 
 The policy is persisted to ``memory/policy.json`` so adaptation survives a

@@ -1,14 +1,52 @@
-"""LLM client: OpenAI-compatible chat API with MOCK mode, disk cache, call/token/latency counting."""
+"""LLM client: OpenAI-compatible chat API with MOCK mode, retries, disk cache, call/token/latency counting.
+
+Hardened real mode:
+- configurable timeout (LLM_TIMEOUT_S) and retry budget (LLM_MAX_RETRIES)
+- exponential backoff on 429/5xx/timeouts, honouring Retry-After
+- typed error classes so callers can distinguish auth / rate-limit /
+  timeout / server faults
+- ``response_format`` is only sent when LLM_JSON_MODE=true (not every
+  provider supports it)
+- every call is appended to logs/llm_calls.jsonl (latency, tokens, cache
+  hit, attempts) and kept in a small in-memory ring for /api/llm/status
+"""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import socket
+import threading
 import time
+from collections import deque
 from typing import Any, Optional
 
 from .config import settings
 from .contract import LLMResult
+
+
+class LLMError(RuntimeError):
+    """Base class for LLM transport / API failures."""
+
+
+class LLMTimeoutError(LLMError):
+    """The request timed out (after any retries)."""
+
+
+class LLMRateLimitError(LLMError):
+    """The provider returned 429 and the retry budget was exhausted."""
+
+
+class LLMServerError(LLMError):
+    """The provider returned 5xx (after retries) or an unusable body."""
+
+
+class LLMAuthError(LLMError):
+    """The provider rejected the API key (401/403). Not retried."""
+
+
+class LLMBadRequestError(LLMError):
+    """The provider rejected the request (other 4xx). Not retried."""
 
 
 class LLMClient:
@@ -16,8 +54,13 @@ class LLMClient:
         self._call_count = 0
         self._token_in = 0
         self._token_out = 0
-        self._lock = __import__("threading").Lock()
+        self._lock = threading.Lock()
+        self._recent: deque[dict[str, Any]] = deque(maxlen=50)
         os.makedirs(settings.llm_cache_dir, exist_ok=True)
+        try:
+            os.makedirs(settings.logs_dir, exist_ok=True)
+        except Exception:
+            pass
 
     # -- counting -------------------------------------------------------
     def _count(self, tokens_in: int, tokens_out: int) -> None:
@@ -40,6 +83,22 @@ class LLMClient:
             self._call_count = 0
             self._token_in = 0
             self._token_out = 0
+
+    # -- per-call log ---------------------------------------------------
+    def _log_call(self, record: dict[str, Any]) -> None:
+        with self._lock:
+            self._recent.append(record)
+        try:
+            path = os.path.join(settings.logs_dir, "llm_calls.jsonl")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+    def recent(self, n: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            items = list(self._recent)
+        return items[-n:]
 
     # -- cache ----------------------------------------------------------
     def _cache_key(self, prompt: str, temperature: float, sample_index: int) -> str:
@@ -77,40 +136,121 @@ class LLMClient:
         latency = 0.05
         return LLMResult(text=text, parsed=None, tokens_in=tokens_in, tokens_out=tokens_out, latency_s=latency, cached=False)
 
+    # -- retry policy ---------------------------------------------------
+    def _backoff_seconds(self, attempt: int, retry_after: Optional[str]) -> float:
+        """Exponential backoff, capped; honours a Retry-After hint when present."""
+        if retry_after:
+            try:
+                return min(max(float(retry_after), 0.0), 60.0)
+            except (TypeError, ValueError):
+                pass
+        return min(1.0 * (2**attempt), 30.0)
+
+    @staticmethod
+    def _is_timeout(exc: BaseException) -> bool:
+        if isinstance(exc, (TimeoutError, socket.timeout)):
+            return True
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            return True
+        return "timed out" in str(exc).lower()
+
     # -- real -----------------------------------------------------------
-    def _real_chat(self, messages: list[dict], temperature: float, json_schema: Optional[dict]) -> LLMResult:
+    def _real_chat(
+        self, messages: list[dict], temperature: float, json_schema: Optional[dict]
+    ) -> tuple[LLMResult, int]:
+        """Perform the request with retries. Returns (result, attempts_used)."""
+        import urllib.error
         import urllib.request
 
         url = settings.llm_base_url.rstrip("/") + "/chat/completions"
-        body = {
+        body: dict[str, Any] = {
             "model": settings.llm_model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": settings.llm_max_tokens,
         }
-        if json_schema is not None:
+        # response_format is not universally supported - only opt in explicitly.
+        if json_schema is not None and settings.llm_json_mode:
             body["response_format"] = {"type": "json_object"}
         data = json.dumps(body).encode()
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {settings.llm_api_key}"},
-            method="POST",
-        )
-        start = time.time()
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:  # nosec
-                raw = resp.read()
-        except Exception as exc:  # pragma: no cover - network
-            raise RuntimeError(f"LLM request failed: {exc}") from exc
-        latency = time.time() - start
-        payload = json.loads(raw)
-        choice = payload["choices"][0]
-        text = choice.get("message", {}).get("content", "")
-        usage = payload.get("usage", {})
-        tokens_in = int(usage.get("prompt_tokens", len(text) // 4))
-        tokens_out = int(usage.get("completion_tokens", len(text) // 4))
-        return LLMResult(text=text, parsed=None, tokens_in=tokens_in, tokens_out=tokens_out, latency_s=latency, cached=False)
+
+        allowed = 1 + max(0, int(settings.llm_max_retries))
+        attempt = 0
+        last_detail = "unknown error"
+        while attempt < allowed:
+            attempt += 1
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {settings.llm_api_key}"},
+                method="POST",
+            )
+            start = time.time()
+            try:
+                with urllib.request.urlopen(req, timeout=settings.llm_timeout_s) as resp:  # nosec
+                    raw = resp.read()
+                latency = time.time() - start
+                payload = json.loads(raw)
+                if "choices" not in payload:
+                    raise LLMServerError(f"LLM response has no choices: {str(payload)[:300]}")
+                choice = payload["choices"][0]
+                text = choice.get("message", {}).get("content", "") or ""
+                usage = payload.get("usage", {}) or {}
+                tokens_in = int(usage.get("prompt_tokens") or max(1, len(json.dumps(messages)) // 4))
+                tokens_out = int(usage.get("completion_tokens") or max(1, len(text) // 4))
+                return (
+                    LLMResult(
+                        text=text,
+                        parsed=None,
+                        tokens_in=tokens_in,
+                        tokens_out=tokens_out,
+                        latency_s=latency,
+                        cached=False,
+                    ),
+                    attempt,
+                )
+            except urllib.error.HTTPError as exc:
+                body_txt = ""
+                try:
+                    body_txt = exc.read().decode("utf-8", "replace")[:400]
+                except Exception:
+                    pass
+                retry_after = None
+                try:
+                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                except Exception:
+                    retry_after = None
+                last_detail = f"HTTP {exc.code}: {body_txt[:200]}"
+                if exc.code == 429 or exc.code >= 500:
+                    if attempt < allowed:
+                        time.sleep(self._backoff_seconds(attempt - 1, retry_after))
+                        continue
+                    if exc.code == 429:
+                        raise LLMRateLimitError(f"LLM rate limited after {attempt} attempt(s): {last_detail}")
+                    raise LLMServerError(f"LLM server error after {attempt} attempt(s): {last_detail}")
+                if exc.code in (401, 403):
+                    raise LLMAuthError(f"LLM authentication failed: {last_detail}")
+                raise LLMBadRequestError(f"LLM request rejected: {last_detail}")
+            except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+                last_detail = f"{type(exc).__name__}: {exc}"
+                if attempt < allowed:
+                    time.sleep(self._backoff_seconds(attempt - 1, None))
+                    continue
+                if self._is_timeout(exc):
+                    raise LLMTimeoutError(
+                        f"LLM timed out after {attempt} attempt(s) "
+                        f"(timeout={settings.llm_timeout_s}s): {last_detail}"
+                    )
+                raise LLMError(f"LLM connection failed after {attempt} attempt(s): {last_detail}")
+            except json.JSONDecodeError as exc:
+                # A 200 with a non-JSON body: treat as server fault, retryable.
+                last_detail = f"non-JSON response: {exc}"
+                if attempt < allowed:
+                    time.sleep(self._backoff_seconds(attempt - 1, None))
+                    continue
+                raise LLMServerError(f"LLM returned an unusable body after {attempt} attempt(s): {last_detail}")
+        raise LLMError(f"LLM request failed: {last_detail}")
 
     # -- public ---------------------------------------------------------
     def chat(
@@ -120,21 +260,27 @@ class LLMClient:
         json_schema: Optional[dict] = None,
         tag: str = "",
         sample_index: int = 0,
+        use_cache: bool = True,
     ) -> LLMResult:
         mode = settings.llm_mode.lower()
         prompt = "\n".join(m.get("content", "") for m in messages)
+        wall_start = time.time()
+        cached = False
+        attempts = 0
 
         if mode == "mock":
             result = self._mock_chat(messages, temperature, json_schema)
             result.cached = False
         else:
             key = self._cache_key(prompt, temperature, sample_index)
-            cached = self._cache_read(key)
-            if cached is not None:
-                result = LLMResult(**cached)
+            cached_payload = self._cache_read(key) if use_cache else None
+            if cached_payload is not None:
+                result = LLMResult(**cached_payload)
                 result.cached = True
+                cached = True
+                attempts = 0
             else:
-                result = self._real_chat(messages, temperature, json_schema)
+                result, attempts = self._real_chat(messages, temperature, json_schema)
                 self._cache_write(
                     key,
                     {
@@ -148,7 +294,88 @@ class LLMClient:
                 )
 
         self._count(result.tokens_in, result.tokens_out)
+        self._log_call(
+            {
+                "ts": round(time.time(), 3),
+                "mode": mode,
+                "model": "mock" if mode == "mock" else settings.llm_model,
+                "tag": tag,
+                "temperature": temperature,
+                "cached": cached,
+                "attempts": attempts,
+                "latency_s": round(result.latency_s, 3),
+                "wall_s": round(time.time() - wall_start, 3),
+                "tokens_in": result.tokens_in,
+                "tokens_out": result.tokens_out,
+                "error": None,
+            }
+        )
         return result
+
+    # -- health probe ---------------------------------------------------
+    def probe(self) -> dict[str, Any]:
+        """Send one tiny request and report mode / model / latency / JSON validity."""
+        mode = settings.llm_mode.lower()
+        out: dict[str, Any] = {
+            "mode": mode,
+            "model": "mock" if mode == "mock" else settings.llm_model,
+            "base_url": settings.llm_base_url,
+            "key_set": bool(settings.llm_api_key),
+            "timeout_s": settings.llm_timeout_s,
+            "max_retries": settings.llm_max_retries,
+            "json_mode": settings.llm_json_mode,
+        }
+        messages = [
+            {
+                "role": "user",
+                "content": 'Reply with only this JSON object and nothing else: {"ok": true, "value": 1}',
+            }
+        ]
+        start = time.time()
+        try:
+            # use_cache=False: a readiness probe must prove live connectivity.
+            result = self.chat(
+                messages, temperature=0.0, json_schema=None, tag="status_probe", sample_index=999, use_cache=False
+            )
+            text = (result.text or "").strip()
+            json_valid = False
+            try:
+                parsed = json.loads(text)
+                json_valid = isinstance(parsed, dict)
+            except Exception:
+                # tolerate prose around a JSON object
+                import re
+
+                m = re.search(r"\{.*\}", text, re.S)
+                if m:
+                    try:
+                        json_valid = isinstance(json.loads(m.group(0)), dict)
+                    except Exception:
+                        json_valid = False
+            out.update(
+                {
+                    "ok": True,
+                    "latency_s": round(result.latency_s, 3),
+                    "wall_s": round(time.time() - start, 3),
+                    "json_valid": json_valid,
+                    "cached": result.cached,
+                    "reply_preview": text[:120],
+                    "error": None,
+                }
+            )
+        except LLMError as exc:
+            out.update(
+                {
+                    "ok": False,
+                    "latency_s": round(time.time() - start, 3),
+                    "wall_s": round(time.time() - start, 3),
+                    "json_valid": False,
+                    "cached": False,
+                    "reply_preview": None,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
+        return out
 
 
 llm = LLMClient()

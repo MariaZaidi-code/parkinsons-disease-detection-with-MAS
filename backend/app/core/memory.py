@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """Three-layer memory: sensory, short-term and episodic.
 
 * Sensory keeps the raw observations of the current case and is cleared at the

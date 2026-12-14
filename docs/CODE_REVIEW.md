@@ -26,18 +26,18 @@ frontend `npm run build` green, live API smoke green.
 | F8 | MED | `app/agents/critic_agent.py` `_range_evidence()` (~192) | PD-direction feature BELOW healthy range counted as PD support | counts as healthy support; named-PD list no longer polluted |
 | F9 | MED | `app/demo.py` (`_load_candidates`/`_case`/`_choose_case_b`/io calls) | missing/corrupt candidates, unknown case id, <2 cases, offline `llm.chat` -> raw tracebacks | clean `SystemExit` messages saying what to run next |
 | F10 | MED | `frontend/src/App.tsx`, `frontend/src/api.ts` | every Run hit the first case; no way to pick a case | header **CASE** selector fed by `/api/cases`; `triggerBackendRun(method, caseId?)` runs the selected case and reports its real subject id |
-| F11 | HIGH | `data/parkinsons.csv` (vendored), `app/ml/features.py` | UCI id 470 unreachable -> always synthetic separable data (O1) | real UCI CSV vendored at `backend/data/parkinsons.csv`; loader prefers local CSV; recording ids like `phon_R01_S01_1` parsed into real subjects |
-| F12 | HIGH | `app/ml/train.py` | final model fit on ALL data; eval subjects were in training (O2); threshold tuned on the test fold (O3); ranges from all labels (O4) | subject-level 70/30 holdout (22 train / 10 test); threshold tuned by inner subject-grouped CV on train only; feature ranges computed from the train split; all recorded in `backend/models/meta.json` |
+| F11 | HIGH | `data/uci_470_pd_speech.csv`, `data/uci_174_parkinsons.csv` (vendored), `app/ml/features.py` | UCI id 470 unreachable -> always synthetic separable data (O1) | primary real UCI 470 CSV vendored at `backend/data/uci_470_pd_speech.csv` (756 recordings / 252 subjects) with UCI 174 (`uci_174_parkinsons.csv`, 195/32) as offline fallback, selected by `DATASET=470\|174`; loader normalises both to one schema and records `dataset_facts` computed from the file into `models/meta.json` |
+| F12 | HIGH | `app/ml/train.py` | final model fit on ALL data; eval subjects were in training (O2); threshold tuned on the test fold (O3); ranges from all labels (O4) | subject-grouped evaluation: repeated StratifiedGroupKFold (5 folds x 3 repeats) over ALL subjects plus a subject-level 70/30 holdout (176 train / 76 test subjects); threshold tuned by inner subject-grouped CV on train only; feature ranges computed from the train split; grouped-CV, leaky-split (labelled) and real-gender comparisons all recorded in `backend/models/meta.json` |
 | F13 | MED | `app/ml/ml_agent.py`, `app/core/policy.py` | runtime ignored the tuned threshold (policy hardcoded 0.5) | ml_agent loads `meta.json` (threshold, train ranges, test subjects); policy starts from the tuned threshold when it has no explicit adaptation |
-| F14 | MED | `app/eval/run_eval.py` | evaluation picked borderline subjects across ALL subjects (O2/O5) | evaluates every recording (61) of the held-out test subjects only; `results.md` states data source, split and LLM mode |
+| F14 | MED | `app/eval/run_eval.py` | evaluation picked borderline subjects across ALL subjects (O2/O5) | evaluates recordings of the held-out test subjects only (borderline-first), configurable via `--n-cases` (default 20) and `--repeats` (default 3); `results.md` states dataset, split, LLM mode and both `hallucination_rate` and `fallback_rate` |
 | F15 | MED | `app/core/rag.py` | retrieval indexed all subjects incl. evaluation cases | held-out test subjects excluded from the corpus (labels were already absent) |
 | F16 | MED | `app/reasoning/common.py` `call_json()` | prompt-injection guard `guard_input` existed but was never called (O6) | conversation sanitised before every LLM call; rewritten input logs a `GUARD:input` event |
 | F17 | MED | `app/core/contract.py`, `app/agents/diagnosis_agent.py`, `frontend/src/api.ts` | unapproved answer delivered at `max_revisions` with no flag (O7) | new optional `DiagnosisResult.critic_approved` (default `True`); report shows `Critic: APPROVED / NOT APPROVED`; recorded in `docs/CONTRACT_CHANGES.md` |
 | F18 | LOW | `app/reasoning/io_prompt.py` | direct `llm.chat` unguarded - `/api/run method=io` could 500 offline (O8) | wrapped; transport failure uses the deterministic range-based answer |
 | F19 | LOW | `app/reasoning/react.py` tool runner | `k` parsed outside try - malformed value crashes the tool call (O9) | parsed in try/except, clamped to 1..10 |
 | F20 | LOW | `frontend/vite.config.ts` | 1.08 MB single JS chunk (O10) | `manualChunks` splits three (480 kB) / recharts (520 kB) / vendor (15 kB) / app (65 kB) |
-| F21 | LOW | `data/download_uci.py` | download script wrote to the wrong folder (root `data/` instead of `backend/data/`) and never extracted the zip | rewritten: writes `backend/data/parkinsons.csv` via ucimlrepo -> direct `.data` URL -> zip+extract |
-| F22 | LOW | `.gitignore`, `.vscode/`, `README.md` | trained model/dataset ignored (fresh clone needed network+training); no VS Code run configs; README said "252 subjects" and "12 held-out cases" | model+meta+CSV committed (<300 KB); `.vscode/launch.json` with F5 configs incl. a Full Stack compound; README rewritten with a VS Code section and the real numbers |
+| F21 | LOW | `data/download_uci.py` | download script wrote to the wrong folder (root `data/` instead of `backend/data/`) and never extracted the zip | rewritten: dual-dataset (`--dataset 470\|174\|all`), ucimlrepo first (merges ids so `name` survives) -> direct URL -> `.rar` extraction via bsdtar; writes `backend/data/uci_470_pd_speech.csv` / `uci_174_parkinsons.csv`; tested for both datasets |
+| F22 | LOW | `.gitignore`, `.vscode/`, `README.md` | trained model/dataset ignored (fresh clone needed network+training); no VS Code run configs; README said "252 subjects" and "12 held-out cases" | model+meta+both UCI CSVs committed; `.vscode/launch.json` with F5 configs incl. a Full Stack compound; README rewritten with a VS Code section and the real numbers |
 
 Note: the earlier `react.py` multi-line import was normalized to a
 parenthesized form while adding the `grounded_citations` import.
@@ -60,34 +60,76 @@ parenthesized form while adding the `grounded_citations` import.
 
 ## 3. Accuracy and data caveats (disclosed in results.md / README)
 
-1. **Real data**: vendored UCI 470 CSV - 195 recordings, 32 subjects, one
-   clinic, one vowel. Not a clinical-grade dataset; decision-support
+1. **Real data**: primary vendored UCI 470 CSV - 756 recordings, 252
+   subjects, one clinic, one vowel; offline fallback UCI 174 (195
+   recordings, 32 subjects). Not a clinical-grade dataset; decision-support
    prototype only, NOT a medical device.
-2. **Honest split**: model trained on 22 subjects, evaluated on 10 held-out
-   subjects (61 recordings). Holdout: accuracy 0.82, AUC 0.955, threshold
-   tuned on train only (`backend/models/meta.json -> holdout_test`).
+2. **Honest split**: subject-grouped evaluation - repeated grouped CV over
+   all 252 subjects (recording accuracy 0.815 +/- 0.047, subject-level
+   0.831 +/- 0.005) and a subject-level 70/30 holdout (176 train / 76 test
+   subjects; holdout accuracy 0.746, AUC 0.803, threshold tuned on train
+   subjects only). The leaky random split (0.849) is recorded in
+   `models/meta.json` only as a labelled comparison, never as the headline.
 3. **Mock LLM**: `LLM_MODE=mock` returns deterministic canned reasoning;
    token counts and call counts are real plumbing, not model output. Real
-   mode needs a reachable OpenAI-compatible endpoint (`.env.example`).
-4. **Reasoning-method accuracies under mock LLM** (e.g. `tot` 0.38) measure
-   the plumbing against held-out labels, not LLM intelligence; with a real
-   model the numbers will differ.
+   mode is configured for Gemini via the OpenAI-compatible endpoint
+   (`backend/.env`, git-ignored; presets in `.env.example`) and verified
+   live with `python scripts/check_llm.py`.
+4. **Reasoning-method accuracies under mock LLM** measure the plumbing
+   against held-out labels, not LLM intelligence; `fallback_rate` in
+   `results.csv` shows exactly which methods answered deterministically.
 
-## 4. Verification evidence (final pass, 2026-12-13)
+## 4. Verification evidence (audit pass, 2026-12-14)
 
-- `python -m pytest -q` -> **53 passed**
-- `python -m app.demo` -> exit 0; Case A/B flow, policy adaptation, episodic
-  memory reuse, hallucination control; dataset note reflects real counts
-- `python -m app.ml.train` -> holdout acc 0.820 / AUC 0.955, meta.json written
-- `python -m app.eval.run_eval` -> 61 held-out recordings x 10 methods;
-  ml_only 0.8197, react/tot_react/react_reflection 0.8033, hallucination 0.0
-- Live API: `/api/health` ok; 195 cases; `POST /api/run` tot (PD 0.95,
-  `critic_approved=false`, 9 trace entries), react_reflection (PD 0.9, 21
-  entries); `/api/tracker` 10/10 done; `/api/stream` SSE flowing
+- `python -m pytest -q` -> **63 passed** (tests forced to `LLM_MODE=mock`;
+  eval test writes to a temp dir so it cannot clobber `results/`;
+  includes dataset-facts, LLM retry/backoff and auth-fail-fast tests)
+- `python -m app.eval.run_eval --mode mock --n-cases 20 --repeats 3` ->
+  10 methods x 20 recordings from 12 held-out subjects; results.csv /
+  results.md / interpretation.md (generated) / eval_meta.json written
+- `python -m app.eval.run_eval --mode real ...` -> completes with
+  `fallback_rate=1.0` and an honest "endpoint unavailable" interpretation
+  while the endpoint is rate-limited; no crash (all direct `llm.chat`
+  callers guarded)
+- `python scripts/check_llm.py` -> live Gemini call OK (model
+  `gemini-3.8-flash`, ~3.6 s, valid JSON, exit 0) when quota allows
+- `python -m app.demo` -> exit 0 (mock, session `demo_20261214_125429`):
+  top candidate `s17::s17_r0` approved (no failure), work-plan fallback
+  `s194::s194_r0` shows a natural failure (io PD 0.65 wrong -> Critic
+  rejection -> HEALTHY 0.90, threshold 0.70 -> 0.65, episodic
+  `epi_24589febc5`), Case B `s58::s58_r1` uses both memory types (PD 0.55 ->
+  PD 0.90); reporter `approved=True`, 44 refs, 0 unsupported; hallucination
+  control fires; tracker all 10 done; dataset note reflects 756/252
+- Live API: `/api/health` ok; **756 cases**; `/api/llm/status` (probe +
+  config-only poll); `POST /api/run` degrades to `fallback_used=true` with
+  a grounded deterministic answer when the LLM is unreachable
 - Frontend: `npm run build` green (tsc + vite, chunk-split output)
+- Playwright UI smoke (`channel=chrome`): 0 console errors, 0 failures —
+  run pipeline, all 6 tabs, Ask answers with real RAG sources, camera
+  controls after agent selection; 9 screenshots in `docs/screenshots/`
 
 ## 5. Remaining before final review
 
-- Push to GitHub (see git remote below) and keep the Documents copy in sync.
-- `ABM assignment3_report.docx` (WhatsApp transfers folder) still unread -
-  align report claims with the caveats in section 3.
+- `ABM assignment3_report.docx` (WhatsApp transfers folder) was read on
+  2026-12-14: it is the **12 Dec version and is stale** (synthetic fallback
+  data, 53 tests, 12 cases, "all methods real"). Regenerate it from
+  `docs/report_outline.md` + `backend/results/` before submission; the
+  requirement mapping now lives in `docs/REQUIREMENTS_MAP.md`.
+- Gemini free-tier quota was exhausted during this pass (HTTP 429);
+  rerun `python scripts/check_llm.py` and `run_eval --mode real` once it
+  resets to capture `results/real_sample.json`.
+
+## 6. Addendum: correctness/honesty audit pass (2026-12-14)
+
+Fixes applied during the full audit (data -> LLM -> eval -> docs):
+
+| # | Sev | Location | Issue | Fix |
+|---|-----|----------|-------|-----|
+| F23 | HIGH | `app/core/config.py` | plain pydantic `Settings()` never read `os.environ`; `load_dotenv` set variables that were ignored, so `LLM_MODE=real` (and every other env var) silently stayed at defaults - health looked correct only because it read `os.environ` directly | `get_settings()` now binds every field alias present in the environment explicitly, falling back to defaults on malformed values |
+| F24 | HIGH | `app/core/llm.py` | real mode had no retries, fixed 60 s timeout, `response_format` always sent, no per-call record, one generic `RuntimeError` | retries with exponential backoff on 429/5xx/timeouts honouring `Retry-After` (`LLM_MAX_RETRIES`, `LLM_TIMEOUT_S`), typed errors (`LLMTimeoutError`/`LLMRateLimitError`/`LLMServerError`/`LLMAuthError`/`LLMBadRequestError`), `response_format` gated on `LLM_JSON_MODE`, every call appended to `logs/llm_calls.jsonl` (latency/tokens/cache/attempts), `probe()` for readiness checks |
+| F25 | MED | `scripts/check_llm.py`, `app/api.py` | no way to ask "is the LLM actually reachable and does it return valid JSON?" | `python scripts/check_llm.py` (exit 0/1) and `GET /api/llm/status` (tiny JSON probe -> mode, model, latency, JSON validity; `?probe=0` for a cheap poll) |
+| F26 | MED | `app/core/contract.py` + all reasoning methods + `guards.py` + `diagnosis_agent.py` | no signal for "a deterministic fallback answered instead of the LLM" | new optional `RunResult.fallback_used` (default `False`, recorded in `CONTRACT_CHANGES.md`), marked at every fallback site (call_json, io/react/tot/reflection/self_consistency, `_fallback_result`), propagated through `guard_output`, consumed once per run; eval aggregates it as `fallback_rate` |
+| F27 | MED | `app/reasoning/few_shot.py`, `few_shot_cot.py`, `zero_shot_cot.py`, `self_consistency.py` | direct `llm.chat` unguarded - real mode crashed the eval on transport failure; self_consistency cast fake HEALTHY votes on failure | wrapped (deterministic default + `fallback_used`); self_consistency records no vote for failed samples and uses the evidence fallback only when zero votes are usable |
+| F28 | MED | `app/eval/run_eval.py` | no CLI, misleading `(real)` labels, hand-written interpretation, no fallback signal | `--mode real\|mock`, `--n-cases` (20), `--repeats` (3); `stub` column replaced by `implementation=implemented`; `fallback_rate` column + chart; `interpretation.md` generated from the run; `eval_meta.json` (mode/cases/repeats/dataset facts); `results/real_sample.json` captured on the first non-fallback real answer |
+| F29 | LOW | `backend/tests/conftest.py`, `tests/test_app.py` | tests relied on the F23 bug (always-mock) and the eval test overwrote the committed `results/` baseline | conftest forces `LLM_MODE=mock` before any app import; eval test writes to `tmp_path` |
+| F30 | LOW | `docs/*`, `README.md`, `.env.example`, `knowledge/voice_biomarkers.md` | stale 174-era claims (synthetic fallback, "252 subjects not present", old case ids, "all methods reported real", 22/10 split) | README/architecture/report_outline/CONTRACT_CHANGES updated to the computed 470 facts; report tables copied from the regenerated results; `.env.example` documents `DATASET` + provider presets incl. Gemini; knowledge base gained the 470 feature vocabulary |

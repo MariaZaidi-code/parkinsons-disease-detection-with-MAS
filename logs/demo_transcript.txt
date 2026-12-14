@@ -2,187 +2,202 @@
 ==============================================================================
 parkinsons-mas - Qaim demo (Case A failure, adaptation, Case B memory)
 ==============================================================================
-Started: 2026-12-13T06:32:54.177810+00:00
+Started: 2026-12-14T07:54:20.153844+00:00
 Working directory: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\backend
 LLM mode: mock
 Candidates: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\backend\results\demo_candidates.json
 This demo resets logs/messages.jsonl, logs/events.jsonl, the adaptation policy and the episodic store so the run is reproducible and readable. It never resets the trained model.
-Data source: CSV data\parkinsons.csv.
+Data source: UCI via ucimlrepo (falls back offline if the fetch fails).
 ML model: models\rf_best.pkl.
-Top candidate from results/demo_candidates.json: phon_R01_S42::phon_R01_S42_1 (listed reason: io_healthy_or_low_confidence).
-- ML: P(PD)=0.430 -> PD (abstain=False, threshold=0.30).
-- io baseline: HEALTHY (0.76); Critic approved=True; issues=none.
-- Failure type(s) on the top candidate: wrong label, threshold override.
-Case B selected by feature similarity to Case A, never by its outcome: phon_R01_S17::phon_R01_S17_2 (normalised distance 0.306, similarity 0.766, listed reason: borderline).
-Session id: demo_20261213_113255
+Top candidate from results/demo_candidates.json: s17::s17_r0 (listed reason: io_healthy_or_low_confidence).
+- ML: P(PD)=0.550 -> HEALTHY (abstain=False, threshold=0.70).
+- io baseline: HEALTHY (0.74); Critic approved=True; issues=none.
+- No natural failure on the top candidate (Critic approved and the decision is consistent).
+Fallback per the work plan: the borderline candidate with the lowest ML confidence (probability of its predicted label) is s194::s194_r0 (0.47).
+- Fallback ML: P(PD)=0.530 -> HEALTHY; io baseline PD (0.65); Critic approved=False.
+- Failure type(s) on the fallback candidate: wrong label.
+Case B selected by feature similarity to Case A, never by its outcome: s58::s58_r1 (normalised distance 0.365, similarity 0.733, listed reason: io_healthy_or_low_confidence).
+Session id: demo_20261214_125429
 
 ==============================================================================
-Case A - phon_R01_S42::phon_R01_S42_1 (io_healthy_or_low_confidence)
+Case A - s194::s194_r0 (borderline)
 ==============================================================================
-First pass (io, no tools): HEALTHY at confidence 0.76; citations checked by the Critic.
-Critic approved=True.
-Critic feedback: Approved: label, confidence and citations are consistent with DFA and the ML output.
-Failure type(s): wrong label, threshold override.
-ML reference: P(PD)=0.430 -> PD (threshold 0.30).
-Revisions performed: 0 (contract maximum 2).
-Final answer: HEALTHY at confidence 0.76; stop_reason=final_answer; revisions=0.
+First pass (io, no tools): PD at confidence 0.65; citations checked by the Critic.
+Critic approved=False.
+Critic issues:
+  - PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)
+  - label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY
+Critic feedback: Feedback: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range) | label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY | Re-check P(PD)=0.53 against threshold 0.70 and name the features that carry the decision.
+Failure type(s): wrong label.
+ML reference: P(PD)=0.530 -> HEALTHY (threshold 0.70).
+Critic feedback sent back to the Diagnosis Agent:
+  Feedback: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range) | label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY | Re-check P(PD)=0.53 against threshold 0.70 and name the features that carry the decision.
+  - PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)
+  - label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY
+Revisions performed: 2 (contract maximum 2).
+- [REFLECTION] Revision 1: PD -> HEALTHY, confidence 0.65 -> 0.90. Addressed: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range); label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY
+- [REFLECTION] Revision 2: HEALTHY -> HEALTHY, confidence 0.90 -> 0.90. Addressed: confidence 0.90 is overconfident for an abstaining model (P(PD)=0.53 is within 0.05 of 0.5)
+Final answer: HEALTHY at confidence 0.90; stop_reason=max_revisions; revisions=2.
 Policy before/after:
-- policy: no [ADAPTATION] change
+- [ADAPTATION] threshold 0.7 -> 0.65; mandatory_tools [] -> ['get_feature_importance', 'find_similar_cases']; preferred_method ml_only -> ml_only; reason: Critic overrode the first answer
 Episodic memory after Case A:
-- episodic memory: empty
+- [epi_24589febc5] s194::s194_r0 wrong=PD (0.65); fix=revised to HEALTHY at confidence 0.90 after 2 revision(s); policy threshold lowered to 0.65
 Short-term memory after Case A:
-- [st_0a40ee09c7] phon_R01_S42::phon_R01_S42_1 method=io label=HEALTHY confidence=0.76 stop=final_answer revisions=0
-Agent messages for phon_R01_S42::phon_R01_S42_1: 3 line(s).
-- [73047a0d-0bab-4840-933c-f30dbac6cc35] data -> ml (data.observation): {"case_id": "phon_R01_S42::phon_R01_S42_1", "subject_id": "phon_R01_S42", "recording_id": "phon_R01_S42_1", "llm_features": {"MDVP:Fo(Hz)": 236.2, "MDVP:Fhi(Hz)": 244.663, "MDVP:Flo(Hz)": 102.137, "MDVP:Jitter(%)": 0.00277, "MDVP:Jitter(Abs
-- [89c99e6d-5967-4509-8fba-487a1f56a9c9] diagnosis -> critic (critic.review): {"case_id": "phon_R01_S42::phon_R01_S42_1", "label": "HEALTHY", "confidence": 0.76}
-- [f3de96fa-6a63-49c8-8dea-68ddc8de3fb3] diagnosis -> reporter (diagnosis.done): {"case_id": "phon_R01_S42::phon_R01_S42_1", "method": "io", "label": "HEALTHY", "confidence": 0.76, "stop_reason": "final_answer", "revisions": 0}
-Event log for phon_R01_S42::phon_R01_S42_1: 33 line(s) (showing at most 30).
-- [7cbccac4-0bb7-46be-a550-27e8ad1e4dc0] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [51c57132-ca25-455a-84d8-dcd6e84fff76] RAG (agents/data_agent.py::observe): [RAG] retrieved 2 context item(s) for phon_R01_S42::phon_R01_S42_1
-- [2ef3a481-136b-435a-8281-c2df11c8befd] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast data -> all (event)
-- [91ea4729-e115-44e4-a6d7-b723d2d3f8e3] OBSERVE (agents/data_agent.py::observe): [OBSERVE] data agent loaded and scaled case phon_R01_S42::phon_R01_S42_1
-- [53800f53-b318-4ea3-af84-7e71b35734e0] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast data -> all (event)
-- [8556fe6d-e485-44db-ac73-d95a74a01599] COORD (core/coordination.py::complete): task_done observe by data
-- [aec81682-c69b-4e07-bc43-c0be81e62843] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast data -> all (event)
-- [9779cfce-6300-406c-8ee4-b8f62c01fd3d] COORD (core/coordination.py::assign): task_assign predict -> ml
-- [22c718c5-c0d9-46a2-8a16-46a445ae82f1] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [316a1046-a9b5-4f7f-9bb9-29d9b2e5ce0c] COORD (core/coordination.py::complete): task_done predict by ml
-- [39207769-d682-4779-b530-98eb143c7b22] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast ml -> all (event)
-- [fcb0ceaf-bf83-4a26-a6de-38ba826e2589] COORD (core/coordination.py::assign): task_assign reason -> diagnosis
-- [5741e80d-5b72-46a9-b529-b52bb6436e90] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [bc6803ab-361a-4fd8-a962-cbeee1a7a648] COORD (core/coordination.py::complete): task_done reason by diagnosis
-- [a79a38ca-08b1-4880-86d7-a5085a73468f] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [f172da73-dea3-4f35-b273-6c0310f2fce5] LOOP:revision 0/2 (agents/diagnosis_agent.py::process_case): [LOOP] critic revision pass 0/2 for phon_R01_S42::phon_R01_S42_1
-- [75e823aa-cf7f-42d1-9f94-9656fac171cb] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [b8d31436-3e5a-423a-b319-ce85c00b57ae] COORD (core/coordination.py::assign): task_assign review -> critic
-- [7329f074-dc79-49aa-be20-94aeae6711d9] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [0db8d5e6-5cc0-4586-9886-fc6c40c9c77c] COMM:request-response (core/message_bus.py::_emit): COMM:request-response diagnosis -> critic (critic.review)
-- [a75882f0-7173-463e-b2e4-731d75023c8d] REFLECTION (agents/critic_agent.py::review): [REFLECTION] approved
-- [835745af-3d89-4dd3-a260-92bcdcc2a1d2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [ff23f661-4787-49b0-ace7-295883011181] COORD (core/coordination.py::complete): task_done review by critic
-- [d022170e-edbf-4ed3-ada5-a8a6780af53f] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [e2eff5e4-dc8b-4aaf-9db3-ccce3f24a583] COORD (core/coordination.py::assign): task_assign report -> reporter
-- [3b7f3616-0c9c-4ebd-a100-1f85635ac348] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [0de39bd9-4451-4f40-8988-dba296a4ce46] COORD (core/coordination.py::complete): task_done report by reporter
-- [1b9173dd-d36d-4dd6-a1fb-5854c2c65c80] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast reporter -> all (event)
-- [054aa941-d438-4a60-a09b-9b3d50785de0] STOP:final_answer (agents/diagnosis_agent.py::process_case): [STOP:final_answer] io finished phon_R01_S42::phon_R01_S42_1 with HEALTHY (0.76) after 0 revision(s)
-- [90f2cf92-8a7d-426c-bcc9-6669aafb1304] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [st_42c9b7ba4c] s194::s194_r0 method=io label=HEALTHY confidence=0.9 stop=max_revisions revisions=2
+Agent messages for s194::s194_r0: 5 line(s).
+- [6454e986-8193-48d1-9b23-f3e1721fdde5] data -> ml (data.observation): {"case_id": "s194::s194_r0", "subject_id": "s194", "recording_id": "s194_r0", "llm_features": {"locPctJitter": 0.00042, "locAbsJitter": 1.54e-06, "rapJitter": 5e-05, "ppq5Jitter": 0.00014, "ddpJitter": 0.00016, "locShimmer": 0.03927, "locDb
+- [ca831ad8-0f43-43ad-9cbf-93b6cfdd3efe] diagnosis -> critic (critic.review): {"case_id": "s194::s194_r0", "label": "PD", "confidence": 0.65}
+- [545189a4-7156-4f28-8d46-90a4eaee06bf] diagnosis -> critic (critic.review): {"case_id": "s194::s194_r0", "label": "HEALTHY", "confidence": 0.9}
+- [33aa74a3-5de2-4e81-af41-6fd9b56db6a7] diagnosis -> critic (critic.review): {"case_id": "s194::s194_r0", "label": "HEALTHY", "confidence": 0.9}
+- [ff6ef2ce-de55-478f-a314-61171e2947a5] diagnosis -> reporter (diagnosis.done): {"case_id": "s194::s194_r0", "method": "io", "label": "HEALTHY", "confidence": 0.9, "stop_reason": "max_revisions", "revisions": 2}
+Event log for s194::s194_r0: 57 line(s) (showing at most 30).
+- [ab5fb1f5-947f-4441-bb27-e6189fea9d03] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
+- [1e0892e9-b0c3-48de-a472-483d171e0cb2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [63f253bd-af42-487b-a1e8-176370e1e41f] LOOP:revision 1/2 (agents/diagnosis_agent.py::process_case): [LOOP] critic revision pass 1/2 for s194::s194_r0
+- [a7a844a5-7f9e-404d-96d3-519969b3f369] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [c07f6d92-bc3e-453f-a93a-b4213f5b10d7] COORD (core/coordination.py::assign): task_assign review -> critic
+- [b960d3f8-ebce-4519-a593-dd9efbef6748] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [aa4e32a4-b7a8-4aef-baaf-91876afd9acd] COMM:request-response (core/message_bus.py::_emit): COMM:request-response diagnosis -> critic (critic.review)
+- [591881b7-3299-45bd-9f1f-5fecad6d8689] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: confidence 0.90 is overconfident for an abstaining model (P(PD)=0.53 is within 0.05 of 0.5)
+- [8aafba62-c27b-4625-a470-e6b3cf9aac0b] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [3f5fb7af-d026-49ae-870e-6fea438afcc4] COORD (core/coordination.py::complete): task_done review by critic
+- [9270765a-ee9b-4423-8691-c6b924d99c2e] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [d61a7dc4-9ecd-40ab-ac77-524c5cba7a6f] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
+- [32bd584e-56a7-44d4-96f7-655aefb2b197] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [28ccadf6-4d4f-4c9f-9696-ce053a1c50c7] LOOP:revision 2/2 (agents/diagnosis_agent.py::process_case): [LOOP] critic revision pass 2/2 for s194::s194_r0
+- [6a6d3c7c-99de-4188-8f51-f5779acd8826] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [85573d18-e85c-4ea4-a74a-cbc001230be1] COORD (core/coordination.py::assign): task_assign review -> critic
+- [fbaa1249-a702-4150-bae3-660de4210a7a] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [f0420bc3-22ff-4cf8-80dc-f6695fc4603b] COMM:request-response (core/message_bus.py::_emit): COMM:request-response diagnosis -> critic (critic.review)
+- [7b48474f-a0ec-41d7-adc0-384e5882bac9] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: confidence 0.90 is overconfident for an abstaining model (P(PD)=0.53 is within 0.05 of 0.5)
+- [a68b4dea-f548-4190-86ab-3cb0b76edfff] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [54589bdb-3e40-4296-8d62-2cbe1b2586f4] COORD (core/coordination.py::complete): task_done review by critic
+- [52b84895-fd38-4c15-8cce-f45dd0da747f] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [8a4d8193-89fa-4c78-b3bf-caf133eca843] REFLECTION (agents/diagnosis_agent.py::process_case): [REFLECTION] episodic memory entry written: id=epi_24589febc5 for case s194::s194_r0 (Critic overrode the first answer)
+- [0a15c337-eb4d-4f12-b822-b062cefd15c0] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [464f75ec-b9c9-4401-954a-8349115a1f16] COORD (core/coordination.py::assign): task_assign report -> reporter
+- [916c1898-1059-4460-a877-34a4ae7451e2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [18f1fa6d-e88e-4015-aa48-dd0ed1502739] COORD (core/coordination.py::complete): task_done report by reporter
+- [6b2b8e67-d16c-42e7-a075-58731559facd] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast reporter -> all (event)
+- [073e4dfc-996a-49fe-8dec-c975dd4b0aa5] STOP:max_revisions (agents/diagnosis_agent.py::process_case): [STOP:max_revisions] io finished s194::s194_r0 with HEALTHY (0.90) after 2 revision(s)
+- [7a6452b7-3e20-4f65-8393-6ba385633a22] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
 
 ==============================================================================
-Case B - phon_R01_S17::phon_R01_S17_2 (borderline)
+Case B - s58::s58_r1 (io_healthy_or_low_confidence)
 ==============================================================================
-Baseline io decision (before memory/adaptation): PD at confidence 0.79.
-ML reference: P(PD)=0.380 -> PD (abstain=False, threshold=0.30).
-Baseline Critic approved=False; issues=['PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range)'].
+Baseline io decision (before memory/adaptation): PD at confidence 0.55.
+ML reference: P(PD)=0.860 -> PD (abstain=False, threshold=0.65).
+Baseline Critic approved=False; issues=['PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)', 'low confidence 0.55 (< 0.60); gather more evidence or revise'].
 Memory before Case B:
 Short-term:
-- [st_0a40ee09c7] phon_R01_S42::phon_R01_S42_1 method=io label=HEALTHY confidence=0.76 stop=final_answer revisions=0
+- [st_42c9b7ba4c] s194::s194_r0 method=io label=HEALTHY confidence=0.9 stop=max_revisions revisions=2
 Episodic:
-- episodic memory: empty
-Policy before Case B: threshold=0.30, mandatory_tools=[], preferred_method=ml_only.
-Adapted react_reflection tools used (in order): ['get_features', 'run_ml_model'].
+- [epi_24589febc5] s194::s194_r0 wrong=PD (0.65); fix=revised to HEALTHY at confidence 0.90 after 2 revision(s); policy threshold lowered to 0.65
+Policy before Case B: threshold=0.65, mandatory_tools=['get_feature_importance', 'find_similar_cases'], preferred_method=ml_only.
+Adapted react_reflection tools used (in order): ['get_feature_importance', 'find_similar_cases', 'get_features', 'run_ml_model'].
 Diagnosis result: PD at confidence 0.90.
 Stop reason: max_revisions; revisions: 2.
-- memory_used: short_term:st_0a40ee09c7
-- [1fdd4f4c-7d04-4e7a-a35b-b76b0941c397] [MEMORY-USED] short_term:st_0a40ee09c7 influenced the decision: recent outcome included in the reasoning prompt
+- memory_used: short_term:st_42c9b7ba4c, episodic:epi_24589febc5
+- [e699bac8-9b29-4e21-9a01-f6a4e3ab0c97] [MEMORY-USED] short_term:st_42c9b7ba4c influenced the decision: recent outcome included in the reasoning prompt
+- [dffbae75-a3ec-4a47-a289-d7978e2aa086] [MEMORY-USED] episodic:epi_24589febc5 influenced the decision: similar past error included in the reasoning prompt
 Policy before/after Case B:
-- [ADAPTATION] threshold 0.3 -> 0.25; mandatory_tools [] -> ['get_feature_importance', 'find_similar_cases']; preferred_method ml_only -> ml_only; reason: Critic overrode the first answer
+- [ADAPTATION] threshold 0.65 -> 0.6; mandatory_tools ['get_feature_importance', 'find_similar_cases'] -> ['get_feature_importance', 'find_similar_cases']; preferred_method ml_only -> ml_only; reason: Critic overrode the first answer
 Decision before and after:
-- before (io): PD (0.79)
+- before (io): PD (0.55)
 - after (react_reflection): PD (0.90)
 - The label did not change; the report shows the added evidence, mandatory tools and the memory entries that supported the same decision.
-Agent messages for phon_R01_S17::phon_R01_S17_2: 3 line(s).
-- [9ab0767d-c9fd-4375-8f34-9e0afb263656] data -> ml (data.observation): {"case_id": "phon_R01_S17::phon_R01_S17_2", "subject_id": "phon_R01_S17", "recording_id": "phon_R01_S17_2", "llm_features": {"MDVP:Fo(Hz)": 223.365, "MDVP:Fhi(Hz)": 238.987, "MDVP:Flo(Hz)": 98.664, "MDVP:Jitter(%)": 0.00264, "MDVP:Jitter(Ab
-- [fa52d7fb-8d1a-45e4-b8a8-0557ceebb519] diagnosis -> critic (critic.review): {"case_id": "phon_R01_S17::phon_R01_S17_2", "label": "PD", "confidence": 0.9}
-- [6f56d89f-29ab-4b33-b87a-9395498cd898] diagnosis -> reporter (diagnosis.done): {"case_id": "phon_R01_S17::phon_R01_S17_2", "method": "react_reflection", "label": "PD", "confidence": 0.9, "stop_reason": "max_revisions", "revisions": 2}
-Event log for phon_R01_S17::phon_R01_S17_2: 65 line(s) (showing at most 30).
-- [40ae2548-71e4-4c11-a9a4-d44b39be4120] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [303e5474-3b4f-4c05-906d-1ce0eec349eb] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
-- [effcfe74-532c-4905-aa0b-7795be69a92c] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [d88d1309-1cc9-4547-b131-03cb011cae68] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range)
-- [4e72ebd4-e3de-4b8b-8ab9-869bf0799cc4] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [f1b81644-bbfd-40e7-b9c3-cea5919900cc] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
-- [ff110bdf-10db-4ff7-aa79-de523e19873c] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [f8ac7a27-3c87-4816-828f-f9d299413e71] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range)
-- [d97fa784-8ea0-4676-b3ce-320e7cf3afda] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [e0ca054e-ad6f-48e4-a5bd-4acfa226082d] REASON:react_reflection (reasoning/react_reflection.py::run): ReAct answer PD (0.90) after 2 revision(s); stop=max_revisions
-- [222ac1fb-515d-4014-955a-ea139f08f0ab] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [24028b61-afd6-459c-ba58-bfebe415b11a] STOP:max_revisions (reasoning/react_reflection.py::run): [STOP:max_revisions] after 5 step(s)
-- [416c1da7-30b5-4e92-a3fd-920281ab2d15] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [404ef035-1aa9-4d9e-8ec9-3fed5826ed8c] COORD (core/coordination.py::complete): task_done reason by diagnosis
-- [43ed28cb-08b4-46bd-bc3b-c0dc6dab2304] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [c04a5c08-8da9-4fd1-bf5a-771f937e6697] COORD (core/coordination.py::assign): task_assign review -> critic
-- [93bec6ce-569a-4207-9525-214e5b7b62e3] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [33c23a7f-ed17-4e37-afe3-44e81533706d] COMM:request-response (core/message_bus.py::_emit): COMM:request-response diagnosis -> critic (critic.review)
-- [b26e0d47-4ef8-4095-bed8-f7343f1b980b] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range)
-- [102ec514-0403-45b3-92bd-b97101c117aa] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [7c21e09b-5dc5-41fd-923a-82f12e45a5ca] COORD (core/coordination.py::complete): task_done review by critic
-- [6e2abcbc-f549-4908-8fb8-059092015002] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
-- [cd45241b-b4ac-43e0-bbcf-bd61cfa77759] REFLECTION (agents/diagnosis_agent.py::process_case): [REFLECTION] episodic memory entry written: id=epi_11fb8ec245 for case phon_R01_S17::phon_R01_S17_2 (Critic overrode the first answer)
-- [a5f7b63b-e8ba-4fde-a24e-d909e440c810] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [cc270924-c524-41d6-ac70-c5c64e7ad3ed] COORD (core/coordination.py::assign): task_assign report -> reporter
-- [3385f042-ed59-43a8-9f81-910f1317156f] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
-- [4270202c-f105-4903-b29b-39f6922b60ab] COORD (core/coordination.py::complete): task_done report by reporter
-- [ce9344cd-00e1-48fd-9f66-e142501361b2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast reporter -> all (event)
-- [4a2dd04c-8622-45a0-9552-915c72db8f4d] STOP:max_revisions (agents/diagnosis_agent.py::process_case): [STOP:max_revisions] react_reflection finished phon_R01_S17::phon_R01_S17_2 with PD (0.90) after 2 revision(s)
-- [0a090317-e331-427f-9057-f0e11550d55f] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+Agent messages for s58::s58_r1: 3 line(s).
+- [2ca712d4-618d-4d2f-a52e-732f4aaa9de0] data -> ml (data.observation): {"case_id": "s58::s58_r1", "subject_id": "s58", "recording_id": "s58_r1", "llm_features": {"locPctJitter": 0.00074, "locAbsJitter": 4.43e-06, "rapJitter": 0.00016, "ppq5Jitter": 0.00039, "ddpJitter": 0.00048, "locShimmer": 0.03691, "locDbSh
+- [0afa95d7-7ec5-493c-8a19-ea6991d1e273] diagnosis -> critic (critic.review): {"case_id": "s58::s58_r1", "label": "PD", "confidence": 0.9}
+- [a9ea93bf-650c-4b37-b598-c50d1088bb16] diagnosis -> reporter (diagnosis.done): {"case_id": "s58::s58_r1", "method": "react_reflection", "label": "PD", "confidence": 0.9, "stop_reason": "max_revisions", "revisions": 2}
+Event log for s58::s58_r1: 71 line(s) (showing at most 30).
+- [89d25b1c-84c1-4e40-9f48-610a912e9ff0] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [61e2afa8-c383-4300-943a-698a871df487] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
+- [befb92a4-6419-4c36-b3fd-472c048af59b] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [a886a0a8-62d2-4515-a6b1-a58ba735a7e6] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)
+- [833340d2-8a45-4320-ad48-e003b41c6017] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [60e93dd1-a616-4373-b861-6128ab6fb9b7] REASON:react_reflection (reasoning/react_reflection.py::run): LLM output failed schema validation after 2 attempts; deterministic fallback used
+- [4dbb1813-3b5e-40ab-898b-bc2a09bd839c] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [5734c60b-efac-4d82-b5f8-fcf09af8f93c] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)
+- [9a33c1f1-108e-4a21-888a-250d0bbc1cbc] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [ee840a8c-8cde-4930-8287-d1491a5c401b] REASON:react_reflection (reasoning/react_reflection.py::run): ReAct answer PD (0.90) after 2 revision(s); stop=max_revisions
+- [63b4d58a-7a52-4143-95c6-dbfcf7558960] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [7d1b1fd5-71ef-4cd5-8f11-1dd1d5628116] STOP:max_revisions (reasoning/react_reflection.py::run): [STOP:max_revisions] after 7 step(s)
+- [44c1bf82-318f-41fc-803b-cdadd3efec82] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [3ea79dd7-155f-4d34-8b94-eb7b083ed668] COORD (core/coordination.py::complete): task_done reason by diagnosis
+- [9c5f1a0f-a3b4-4870-8d52-d79760c3b2d0] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [7d7a99a4-47bb-4c21-ae43-ad2f57a98edd] COORD (core/coordination.py::assign): task_assign review -> critic
+- [06e0dd90-52ed-4051-ac5c-81f5e493ca51] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [e3e3f7c5-dbb7-4bf5-948b-7c62fc2befd4] COMM:request-response (core/message_bus.py::_emit): COMM:request-response diagnosis -> critic (critic.review)
+- [00abf04c-e7cb-4083-9185-883515b8c7f1] REFLECTION (agents/critic_agent.py::review): [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range)
+- [fe21663a-4b62-4a39-878a-bde0c25aa1f2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [1d86e4b9-4812-4847-8d5e-feb6dc30dabd] COORD (core/coordination.py::complete): task_done review by critic
+- [4f2c50ca-9e81-43d1-b6ac-f3b9a3809c27] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast critic -> all (event)
+- [39e7cd06-a8ef-4e88-bb3d-c36848db9da2] REFLECTION (agents/diagnosis_agent.py::process_case): [REFLECTION] episodic memory entry written: id=epi_42374f331a for case s58::s58_r1 (Critic overrode the first answer)
+- [9cd670fc-ed78-4999-8292-81de27b5e3d2] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [1a8f57ae-c0a5-4be2-97f7-35a645d2e915] COORD (core/coordination.py::assign): task_assign report -> reporter
+- [cbe5b430-706b-4cce-ba5f-718a69187d1e] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
+- [761f82fe-0aee-44af-b867-f6cfbd6a0d82] COORD (core/coordination.py::complete): task_done report by reporter
+- [3d31dc36-c4ff-4bd0-9bf3-80ec1bbd2168] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast reporter -> all (event)
+- [63483d59-8aa6-41a9-a445-b46b9f3555c7] STOP:max_revisions (agents/diagnosis_agent.py::process_case): [STOP:max_revisions] react_reflection finished s58::s58_r1 with PD (0.90) after 2 revision(s)
+- [bc1795d6-6e24-4d2e-89a6-15a653989efe] COMM:broadcast (core/message_bus.py::_emit): COMM:broadcast diagnosis -> all (event)
 
 ==============================================================================
 Hallucination guard - negative control
 ==============================================================================
-Negative control on phon_R01_S17::phon_R01_S17_2: deliberately fabricated citations (logged under guard_control so it cannot enter the case report).
-- Critic approved=False; hallucinations=['cited PPE=999.099 but the case record contains 0.098555 (relative tolerance 2%)', "cited feature 'NotARealFeature' does not exist in the case record"].
+Negative control on s58::s58_r1: deliberately fabricated citations (logged under guard_control so it cannot enter the case report).
+- Critic approved=False; hallucinations=['cited PPE=999.806 but the case record contains 0.8061 (relative tolerance 2%)', "cited feature 'NotARealFeature' does not exist in the case record"].
 This proves the Hallucination guard emits real events; it is a test, not a real case result.
 
 ==============================================================================
 Reporter - reflection report from logs only
 ==============================================================================
-Report: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\backend\reports\reflection_demo_20261213_113255.md
-Copy for the repository root: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\reports\reflection_demo_20261213_113255.md
-Critic verification: approved=True; references=40; unsupported=0.
-Verified log ids: 96c864be-a50c-42bf-84b5-6ebab00bf266, 91ea4729-e115-44e4-a6d7-b723d2d3f8e3, a6302a97-cf27-4cab-9738-55aacaa04207, 73047a0d-0bab-4840-933c-f30dbac6cc35, 9ab0767d-c9fd-4375-8f34-9e0afb263656, f172da73-dea3-4f35-b273-6c0310f2fce5, 61a77290-3577-48d3-9772-69a83f357868, 9ded3e8c-1895-4327-a230-854ce1438046, e1a5305b-f599-4914-984d-0d1a4b24bad0, e19885bc-fd4a-487e-9bca-1ca7be8e2314, 3d7e792e-1a87-4920-909b-f6a7c00a8e68, 269e2246-9043-418b-9567-1a625271a1f1 ...
+Report: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\backend\reports\reflection_demo_20261214_125429.md
+Copy for the repository root: C:\Users\HP\Documents\parkinsons-mas-ready\parkinsons-mas-ready\reports\reflection_demo_20261214_125429.md
+Critic verification: approved=True; references=44; unsupported=0.
+Verified log ids: d1ce58d8-af46-4ab5-96b1-383b40ff0258, 98da2f4f-71ba-4322-b5a6-9f2394984081, 9a789b51-8724-4f29-b6f7-3c76478e536f, 6454e986-8193-48d1-9b23-f3e1721fdde5, 2ca712d4-618d-4d2f-a52e-732f4aaa9de0, 081fc967-6038-4194-88a3-cd97947fc9d8, ab5fb1f5-947f-4441-bb27-e6189fea9d03, 63f253bd-af42-487b-a1e8-176370e1e41f, d61a7dc4-9ecd-40ab-ac77-524c5cba7a6f, 28ccadf6-4d4f-4c9f-9696-ce053a1c50c7, 048bf501-1b64-4a27-b1ae-cc755a2aebee, b399c8ed-f6f7-41db-9315-8808214e6b99 ...
 Report preview:
-# Reflection Report — session demo_20261213_113255
+# Reflection Report — session demo_20261214_125429
 
-Generated: 2026-12-13T06:32:55.951431+00:00
+Generated: 2026-12-14T07:54:31.220600+00:00
 
 ## What I was asked
-- Produce a reflection report for session demo_20261213_113255 from the recorded logs only. [log:96c864be-a50c-42bf-84b5-6ebab00bf266]
+- Produce a reflection report for session demo_20261214_125429 from the recorded logs only. [log:d1ce58d8-af46-4ab5-96b1-383b40ff0258]
 
 ## What I did (ordered steps, tools and messages)
-- [OBSERVE] data agent loaded and scaled case phon_R01_S42::phon_R01_S42_1 [log:91ea4729-e115-44e4-a6d7-b723d2d3f8e3]
-- [OBSERVE] data agent loaded and scaled case phon_R01_S17::phon_R01_S17_2 [log:a6302a97-cf27-4cab-9738-55aacaa04207]
-- data -> ml (data.observation): case_id=phon_R01_S42::phon_R01_S42_1 [log:73047a0d-0bab-4840-933c-f30dbac6cc35]
-- data -> ml (data.observation): case_id=phon_R01_S17::phon_R01_S17_2 [log:9ab0767d-c9fd-4375-8f34-9e0afb263656]
-- [LOOP] critic revision pass 0/2 for phon_R01_S42::phon_R01_S42_1 [log:f172da73-dea3-4f35-b273-6c0310f2fce5]
-- react_reflection step 1 of 5 [log:61a77290-3577-48d3-9772-69a83f357868]
-- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:9ded3e8c-1895-4327-a230-854ce1438046]
-- react_reflection step 2 of 5 [log:e1a5305b-f599-4914-984d-0d1a4b24bad0]
-- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:e19885bc-fd4a-487e-9bca-1ca7be8e2314]
-- react_reflection step 3 of 5 [log:3d7e792e-1a87-4920-909b-f6a7c00a8e68]
-- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:269e2246-9043-418b-9567-1a625271a1f1]
-- react_reflection: 3 step(s), tools=['get_features', 'run_ml_model'], answer=PD (0.90), stop=confidence_reached [log:6a1ae353-7860-4b62-9587-ef54ec4ddc25]
-- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:303e5474-3b4f-4c05-906d-1ce0eec349eb]
-- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:f1b81644-bbfd-40e7-b9c3-cea5919900cc]
-- [REFLECTION] approved [log:a75882f0-7173-463e-b2e4-731d75023c8d]
-- [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range) [log:6dac31b9-f08e-471b-801d-86f09c62dac6]
-- [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range) [log:15cac2ef-7a1e-4c14-a61e-2a51e881debd]
-- [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range) [log:d88d1309-1cc9-4547-b131-03cb011cae68]
-- [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range) [log:f8ac7a27-3c87-4816-828f-f9d299413e71]
-- [REFLECTION] not approved; issues: PD contradicts the record:  (19 features lie inside the healthy range and outside the PD range) [log:b26e0d47-4ef8-4095-bed8-f7343f1b980b]
-- [REFLECTION] episodic memory entry written: id=epi_11fb8ec245 for case phon_R01_S17::phon_R01_S17_2 (Critic overrode the first answer) [log:cd45241b-b4ac-43e0-bbcf-bd61cfa77759]
-- [REFLECTION] reflection report requested for session demo_20261213_113255 [log:96c864be-a50c-42bf-84b5-6ebab00bf266]
-- [STOP:final_answer] io finished phon_R01_S42::phon_R01_S42_1 with HEALTHY (0.76) after 0 revision(s) [log:054aa941-d438-4a60-a09b-9b3d50785de0]
-- [STOP:confidence_reached] after 3 step(s) [log:a649ea40-db0a-499e-a221-38a6337a1465]
-... (27 more lines in the report)
+- [OBSERVE] data agent loaded and scaled case s194::s194_r0 [log:98da2f4f-71ba-4322-b5a6-9f2394984081]
+- [OBSERVE] data agent loaded and scaled case s58::s58_r1 [log:9a789b51-8724-4f29-b6f7-3c76478e536f]
+- data -> ml (data.observation): case_id=s194::s194_r0 [log:6454e986-8193-48d1-9b23-f3e1721fdde5]
+- data -> ml (data.observation): case_id=s58::s58_r1 [log:2ca712d4-618d-4d2f-a52e-732f4aaa9de0]
+- [LOOP] critic revision pass 0/2 for s194::s194_r0 [log:081fc967-6038-4194-88a3-cd97947fc9d8]
+- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:ab5fb1f5-947f-4441-bb27-e6189fea9d03]
+- [LOOP] critic revision pass 1/2 for s194::s194_r0 [log:63f253bd-af42-487b-a1e8-176370e1e41f]
+- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:d61a7dc4-9ecd-40ab-ac77-524c5cba7a6f]
+- [LOOP] critic revision pass 2/2 for s194::s194_r0 [log:28ccadf6-4d4f-4c9f-9696-ce053a1c50c7]
+- react_reflection step 1 of 5 [log:048bf501-1b64-4a27-b1ae-cc755a2aebee]
+- react_reflection step 2 of 5 [log:b399c8ed-f6f7-41db-9315-8808214e6b99]
+- react_reflection step 3 of 5 [log:0186dbcf-e08f-4eae-acb1-9bf364829b6d]
+- LLM output failed schema validation after 2 attempts; deterministic fallback used [log:eb587739-792e-4594-bb8b-ae47d674377a]
+- react_reflection step 4 of 5 [log:5f358d9a-18b5-4859-bd89-aea80a014f17]
+- [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range); label PD conflicts with the ML model: P(PD)=0.53 with threshold 0.70 gives HEALTHY [log:4a273e8a-f982-4b6b-95ce-b55c27ea89dc]
+- [REFLECTION] not approved; issues: confidence 0.90 is overconfident for an abstaining model (P(PD)=0.53 is within 0.05 of 0.5) [log:591881b7-3299-45bd-9f1f-5fecad6d8689]
+- [REFLECTION] not approved; issues: confidence 0.90 is overconfident for an abstaining model (P(PD)=0.53 is within 0.05 of 0.5) [log:7b48474f-a0ec-41d7-adc0-384e5882bac9]
+- [REFLECTION] episodic memory entry written: id=epi_24589febc5 for case s194::s194_r0 (Critic overrode the first answer) [log:8a4d8193-89fa-4c78-b3bf-caf133eca843]
+- [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range); low confidence 0.55 (< 0.60); gather more evidence or revise [log:5a10c211-ff04-48fd-8b3d-df606582e62e]
+- [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range) [log:7317452b-6544-4b11-b92a-736d4538f967]
+- [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range) [log:a886a0a8-62d2-4515-a6b1-a58ba735a7e6]
+- [REFLECTION] not approved; issues: PD contradicts the record:  (20 features lie inside the healthy range and outside the PD range) [log:5734c60b-efac-4d82-b5f8-fcf09af8f93c]
+- [STOP:max_revisions] io finished s194::s194_r0 with HEALTHY (0.90) after 2 revision(s) [log:073e4dfc-996a-49fe-8dec-c975dd4b0aa5]
+- [STOP:confidence_reached] after 5 step(s) [log:f8eb4b37-1ca4-4d89-b340-d632c6b36ccc]
+... (31 more lines in the report)
 
 ==============================================================================
 Summary and caveats
 ==============================================================================
-Case A: initial HEALTHY (0.76) -> final HEALTHY (0.76); revisions=0; stop=final_answer.
+Case A: initial PD (0.65) -> final HEALTHY (0.90); revisions=2; stop=max_revisions.
 Case A demonstrated a natural failure and the Critic-driven correction; the policy before/after and the episodic entry are printed above.
-Case B: io PD (0.79) vs adapted react_reflection PD (0.90); memory entries used: ['short_term:st_0a40ee09c7'].
+Case B: io PD (0.55) vs adapted react_reflection PD (0.90); memory entries used: ['short_term:st_42c9b7ba4c', 'episodic:epi_24589febc5'].
 Hallucination guard: the negative control emitted a real HALLUCINATION event and the Critic rejected it.
-Decision-support prototype, not a medical device: 252 subjects, one clinic, one vowel; not for clinical use.
+Decision-support prototype, not a medical device: 756 recordings from 252 subjects (UCI Parkinson's, one clinic, one vowel); not for clinical use.
 Every number above is produced by the code in this run; the transcript is not scripted. Labels and outcomes are never hard-coded.
-Finished: 2026-12-13T06:32:56.017788+00:00
+Finished: 2026-12-14T07:54:31.316019+00:00

@@ -1,5 +1,3 @@
-# STUB – owned by Qaim, replace with real implementation.
-# Real implementation (header retained for Rameen's scaffold test).
 """ToT then ReAct (registry key ``tot_react``).
 
 Tree of Thought selects a branch first; ReAct then executes the tool actions
@@ -12,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.contract import Case, RunResult, TRACE_KIND_REACT_OBSERVATION, TRACE_KIND_REVISION
-from .common import log_reason, log_stop, make_result
+from .common import log_reason, log_stop, make_result, take_fallback
 from .react import run_react_core
 from .tot import run as run_tot
 
@@ -93,4 +91,5 @@ def run(case: Case, memory: Any) -> RunResult:
         tokens=tot_result.tokens + core["tokens"],
         cited_values=react_result.cited_values,
         trace=trace,
+        fallback_used=tot_result.fallback_used or react_result.fallback_used,
     )

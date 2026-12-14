@@ -63,11 +63,21 @@ def _majority_baseline(y):
     return _metrics(y, pred, pred)
 
 
-def _subject_aware_cv(subjects, n_splits=5):
-    return StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
+def _subject_aware_cv(subjects, n_splits=5, seed=42):
+    return StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
 
 
-def _build_pipeline(model, use_scaling, use_feature_select, class_weight):
+def _subject_level_metrics(y, oof_prob, subjects, threshold=0.5):
+    """Average each subject's recordings (probability and label) and score."""
+    df = pd.DataFrame({"subject": np.asarray(subjects), "y": np.asarray(y), "p": np.asarray(oof_prob)})
+    g = df.groupby("subject").agg(y=("y", "mean"), p=("p", "mean"))
+    y_true = (g["y"].to_numpy() >= 0.5).astype(int)
+    y_pred = (g["p"].to_numpy() >= threshold).astype(int)
+    return _metrics(y_true, y_pred, g["p"].to_numpy())
+
+
+def _build_pipeline(model, n_features, use_scaling, use_feature_select, class_weight):
+    """Pipeline where impute/scale/selection fit INSIDE each CV fold only."""
     steps = []
     if use_scaling:
         steps.append(("impute", SimpleImputer(strategy="median")))
@@ -75,30 +85,73 @@ def _build_pipeline(model, use_scaling, use_feature_select, class_weight):
     else:
         steps.append(("impute", SimpleImputer(strategy="median")))
     if use_feature_select:
-        steps.append(("select", SelectKBest(f_classif, k=min(20, 20))))
+        steps.append(("select", SelectKBest(f_classif, k=min(20, max(1, n_features)))))
     steps.append(("clf", model))
     return Pipeline(steps)
 
 
-def _eval_model(X, y, subjects, model, use_scaling, use_feature_select, class_weight, threshold=0.5, cv=None):
-    if cv is None:
-        cv = _subject_aware_cv(subjects)
-    fold_metrics = []
-    for train_idx, test_idx in cv.split(X, y, groups=subjects):
-        Xtr, Xte = X.iloc[train_idx], X.iloc[test_idx]
-        ytr, yte = y[train_idx], y[test_idx]
-        pipe = _build_pipeline(model, use_scaling, use_feature_select, class_weight)
-        pipe.fit(Xtr, ytr)
-        prob = pipe.predict_proba(Xte)[:, 1]
-        pred = (prob >= threshold).astype(int)
-        fold_metrics.append(_metrics(yte, pred, prob))
-    # aggregate mean/std
+def _eval_model(
+    X,
+    y,
+    subjects,
+    model,
+    use_scaling,
+    use_feature_select,
+    class_weight,
+    threshold=0.5,
+    cv=None,
+    repeats: int = 1,
+    seed: int = 42,
+):
+    """Grouped CV over ALL subjects.
+
+    Recording-level metrics per fold, plus subject-level metrics computed
+    from out-of-fold probabilities (a subject's recordings are averaged).
+    With repeats>1 the split is re-shuffled per repeat (SGKF repeated).
+    Returns mean/std for both levels.
+    """
+    y = np.asarray(y)
+    subjects = np.asarray(subjects)
+    fold_metrics: list[dict] = []
+    subject_metrics: list[dict] = []
+    for r in range(repeats):
+        if cv is not None:
+            splits = list(cv.split(X, y, groups=subjects))
+        else:
+            sgkf = _subject_aware_cv(subjects, seed=seed + r)
+            splits = list(sgkf.split(X, y, groups=subjects))
+        oof = np.full(len(y), np.nan)
+        for train_idx, test_idx in splits:
+            Xtr, Xte = X.iloc[train_idx], X.iloc[test_idx]
+            ytr, yte = y[train_idx], y[test_idx]
+            pipe = _build_pipeline(
+                model, X.shape[1], use_scaling, use_feature_select, class_weight
+            )
+            pipe.fit(Xtr, ytr)
+            prob = pipe.predict_proba(Xte)[:, 1]
+            pred = (prob >= threshold).astype(int)
+            fold_metrics.append(_metrics(yte, pred, prob))
+            oof[test_idx] = prob
+        if not np.isnan(oof).any():
+            subject_metrics.append(
+                _subject_level_metrics(y, oof, subjects, threshold)
+            )
     keys = ["accuracy", "balanced_accuracy", "mcc", "recall_pd", "recall_healthy", "f1", "roc_auc"]
-    agg = {}
+    agg: dict[str, Any] = {}
     for k in keys:
         vals = [m[k] for m in fold_metrics]
         agg[k] = float(np.mean(vals))
         agg[k + "_std"] = float(np.std(vals))
+    agg["n_folds"] = len(fold_metrics)
+    agg["repeats"] = repeats
+    if subject_metrics:
+        sub: dict[str, Any] = {}
+        for k in keys:
+            vals = [m[k] for m in subject_metrics]
+            sub[k] = float(np.mean(vals))
+            sub[k + "_std"] = float(np.std(vals))
+        agg["subject_level"] = sub
+        agg["n_subjects_scored"] = int(len(set(subjects)))
     agg["folds"] = fold_metrics
     return agg
 
@@ -117,9 +170,13 @@ def run_experiments(df=None) -> dict[str, Any]:
     # majority baseline
     results["majority_baseline"] = _majority_baseline(y)
 
-    # Random Forest baseline (subject-wise CV)
+    # Random Forest baseline: repeated subject-grouped CV over ALL subjects
+    # (5 folds x 3 repeats) at recording level AND subject level.
     rf = RandomForestClassifier(n_estimators=100, random_state=42, class_weight="balanced")
-    base = _eval_model(X, y, subjects, rf, use_scaling=False, use_feature_select=False, class_weight=None)
+    base = _eval_model(
+        X, y, subjects, rf, use_scaling=False, use_feature_select=False,
+        class_weight=None, repeats=3,
+    )
     results["random_forest_baseline"] = base
 
     # improvements one at a time (over baseline)
@@ -157,7 +214,7 @@ def run_experiments(df=None) -> dict[str, Any]:
     cut = int(0.8 * n)
     train_idx = perm[:cut]
     test_idx = perm[cut:]
-    pipe = _build_pipeline(RandomForestClassifier(n_estimators=100, random_state=42), True, False, None)
+    pipe = _build_pipeline(RandomForestClassifier(n_estimators=100, random_state=42), X.shape[1], True, False, None)
     pipe.fit(X.iloc[train_idx], y[train_idx])
     leak_prob = pipe.predict_proba(X.iloc[test_idx])[:, 1]
     results["leaky_random_split"] = _metrics(y[test_idx], (leak_prob >= 0.5).astype(int), leak_prob)
@@ -166,16 +223,24 @@ def run_experiments(df=None) -> dict[str, Any]:
     # subject-wise valid split (first fold of LOSO as proxy valid)
     loso = LeaveOneGroupOut()
     tr, te = next(loso.split(X, y, groups=subjects))
-    pipe2 = _build_pipeline(RandomForestClassifier(n_estimators=100, random_state=42), True, False, None)
+    pipe2 = _build_pipeline(RandomForestClassifier(n_estimators=100, random_state=42), X.shape[1], True, False, None)
     pipe2.fit(X.iloc[tr], y[tr])
     prob2 = pipe2.predict_proba(X.iloc[te])[:, 1]
     results["subject_wise_valid"] = _metrics(y[te], (prob2 >= 0.5).astype(int), prob2)
 
-    # Gender check: with and without gender column (gender not in UCI 470; synthetic gender column)
-    Xg = X.copy()
-    Xg["gender"] = rng.choice([0, 1], size=len(Xg))
-    results["gender_with"] = _eval_model(Xg, y, subjects, rf, use_scaling=True, use_feature_select=True, class_weight=None)
-    results["gender_without"] = _eval_model(X, y, subjects, rf, use_scaling=True, use_feature_select=True, class_weight=None)
+    # Gender check: with and without the REAL gender column (UCI 470 only;
+    # datasets without a gender column are reported as not applicable - no
+    # synthetic gender is ever invented).
+    prep_df = prep["df"]
+    if "gender" in prep_df.columns:
+        Xg = X.copy()
+        Xg["gender"] = pd.to_numeric(prep_df["gender"], errors="coerce").fillna(0).astype(int).to_numpy()
+        results["gender_with"] = _eval_model(Xg, y, subjects, rf, use_scaling=True, use_feature_select=True, class_weight=None)
+        results["gender_without"] = _eval_model(X, y, subjects, rf, use_scaling=True, use_feature_select=True, class_weight=None)
+        results["gender_note"] = "real gender column from the dataset"
+    else:
+        results["gender_with"] = {"note": "not applicable: dataset has no gender column"}
+        results["gender_without"] = {"note": "not applicable: dataset has no gender column"}
 
     # Subject-level holdout: split SUBJECTS (never recordings) 70/30 so the
     # final metrics come from subjects the model has never seen.
@@ -204,7 +269,7 @@ def run_experiments(df=None) -> dict[str, Any]:
     for tr_idx, va_idx in inner_cv.split(Xtr, ytr, groups=inner_groups):
         pipe = _build_pipeline(
             RandomForestClassifier(n_estimators=100, random_state=42, class_weight="balanced"),
-            True, True, None,
+            Xtr.shape[1], True, True, None,
         )
         pipe.fit(Xtr.iloc[tr_idx], ytr[tr_idx])
         oof[va_idx] = pipe.predict_proba(Xtr.iloc[va_idx])[:, 1]
@@ -224,7 +289,7 @@ def run_experiments(df=None) -> dict[str, Any]:
     # TEST subjects. Ranges for the critic/UI come from the train split too.
     best = _build_pipeline(
         RandomForestClassifier(n_estimators=100, random_state=42, class_weight="balanced"),
-        True, True, None,
+        Xtr.shape[1], True, True, None,
     )
     best.fit(Xtr, ytr)
     test_prob = best.predict_proba(Xte)[:, 1]
@@ -240,13 +305,28 @@ def run_experiments(df=None) -> dict[str, Any]:
     joblib.dump(best, os.path.join(MODELS_DIR, "rf_best.pkl"))
     joblib.dump(list(X.columns), os.path.join(MODELS_DIR, "feature_cols.pkl"))
     joblib.dump(prep["ranges"], os.path.join(MODELS_DIR, "ranges.pkl"))
+    # Dataset facts are COMPUTED from the loaded file (never hard-coded);
+    # README / results / docs must read them from here.
+    facts = dict(prep.get("facts") or {})
     meta = {
-        "data_source": _data_source(),
+        "data_source": prep.get("source", "unknown"),
+        "dataset_facts": facts,
+        "dataset": prep.get("dataset"),
         "threshold": best_t,
         "train_subjects": [str(s) for s in train_subj],
         "test_subjects": [str(s) for s in test_subj],
         "ranges": train_ranges,
         "holdout_test": holdout,
+        "grouped_cv": {
+            "protocol": "StratifiedGroupKFold 5 folds x 3 repeats over all subjects",
+            "recording_level": {k: v for k, v in base.items() if k != "folds"},
+            "subject_level": base.get("subject_level", {}),
+        },
+        "leaky_random_split": results["leaky_random_split"],
+        "gender_comparison": {
+            "with_gender": results.get("gender_with"),
+            "without_gender": results.get("gender_without"),
+        },
         "tuned_on": "train subjects only (inner subject-grouped CV)",
         "evaluated_on": "held-out test subjects only",
         "created": pd.Timestamp.utcnow().isoformat(),
@@ -262,16 +342,10 @@ def run_experiments(df=None) -> dict[str, Any]:
 
 
 def _data_source() -> str:
-    from .features import _load_csv_fallback  # noqa: SLF001
+    from .features import load_data  # noqa: SLF001
 
-    if _load_csv_fallback() is not None:
-        return "vendored UCI CSV (data/parkinsons.csv)"
-    try:
-        from ucimlrepo import fetch_ucirepo  # type: ignore  # noqa: F401
-
-        return "UCI API"
-    except Exception:
-        return "synthetic fixture"
+    _, source = load_data()
+    return source
 
 
 if __name__ == "__main__":
