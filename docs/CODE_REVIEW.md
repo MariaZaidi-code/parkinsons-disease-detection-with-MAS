@@ -110,11 +110,12 @@ parenthesized form while adding the `grounded_citations` import.
 
 ## 5. Remaining before final review
 
-- `ABM assignment3_report.docx` (WhatsApp transfers folder) was read on
-  2026-12-14: it is the **12 Dec version and is stale** (synthetic fallback
-  data, 53 tests, 12 cases, "all methods real"). Regenerate it from
-  `docs/report_outline.md` + `backend/results/` before submission; the
-  requirement mapping now lives in `docs/REQUIREMENTS_MAP.md`.
+- `ABM assignment3_report.docx` (WhatsApp transfers folder, 12 Dec) is
+  superseded: the current Word deliverables are
+  `report/ABM_Assignment3_Project_Report.docx` and
+  `report/ABM_Assignment3_Reflection_Report.docx` (generated 2026-12-14 from
+  `results.csv` + `meta.json`); the requirement mapping is in
+  `docs/REQUIREMENTS_MAP.md`.
 - Gemini free-tier quota was exhausted during this pass (HTTP 429);
   rerun `python scripts/check_llm.py` and `run_eval --mode real` once it
   resets to capture `results/real_sample.json`.

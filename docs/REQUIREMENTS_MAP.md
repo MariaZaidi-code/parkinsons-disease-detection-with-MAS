@@ -58,7 +58,7 @@ Run: `cd backend && python -m app.eval.run_eval --mode mock --n-cases 20 --repea
 |-------------|-------|--------|
 | Executable source with all agent components | this repository (`backend/app/`, `frontend/`) | Done — 63 tests green |
 | Architecture diagram (agents, communication, reasoning, memory, feedback loops) | Mermaid diagram in `docs/architecture.md` + sequence diagram in `docs/coordination.md` | Done — **as Mermaid/markdown, not a `.drawio` file** (brief names draw.io as the tool, not a required format) |
-| Short technical report with design, techniques and findings | `docs/report_outline.md` (current, 2026-12-14 numbers) | Outline done — **`ABM assignment3_report.docx` (12 Dec) is stale**: it still describes synthetic fallback data, 53 tests and 12 cases. Regenerate it from `report_outline.md` + `backend/results/` before submission |
+| Short technical report with design, techniques and findings | `report/ABM_Assignment3_Project_Report.docx` (generated 2026-12-14 from `results.csv` + `models/meta.json`, with the architecture diagram) + `report/ABM_Assignment3_Reflection_Report.docx`; `docs/report_outline.md` is the markdown source | Done — the older `ABM assignment3_report.docx` (12 Dec, synthetic-data era) is superseded |
 | Screenshots or logs: communication, observation, adaptation, memory, reflection | `docs/screenshots/` (9 UI screenshots), `logs/messages.jsonl`, `logs/events.jsonl`, `logs/demo_transcript.txt` | Done |
 | Comparison table with interpretation | `backend/results/results.csv` + generated `interpretation.md` + `eval_meta.json` | Done |
 | Live demo and explanation of each component | `python -m app.demo` / `make demo`, `docs/demo_script.md` | Done |
