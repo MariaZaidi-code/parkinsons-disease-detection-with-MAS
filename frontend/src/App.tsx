@@ -742,6 +742,11 @@ export function App() {
                   <div className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {metrics.riskSubtext}
                   </div>
+                  {running && (
+                    <div className="text-xs text-teal-700 mt-1 leading-relaxed">
+                      Working on it — this can take a minute when the AI service is busy. Each step appears in the trace below as it happens.
+                    </div>
+                  )}
                 </div>
               </div>
 

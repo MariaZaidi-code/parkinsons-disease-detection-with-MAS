@@ -189,11 +189,15 @@ class LLMClient:
             )
         openrouter_key = os.environ.get("OPENROUTER_API_KEY", "")
         if openrouter_key:
+            # Default to the fast paid Llama instruct model: the free router
+            # (openrouter/free) queues on shared capacity and its reasoning
+            # models often return empty content. Override with
+            # OPENROUTER_MODEL=openrouter/free to stay on the free tier.
             add(
                 "openrouter",
                 "https://openrouter.ai/api/v1",
                 openrouter_key,
-                os.environ.get("OPENROUTER_MODEL", "openrouter/free"),
+                os.environ.get("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct"),
             )
         omni_key = os.environ.get("OMNIROUTE_API_KEY", "")
         omni_base = os.environ.get("OMNIROUTE_BASE_URL", "")
@@ -307,6 +311,15 @@ class LLMClient:
                 raise LLMBadRequestError(f"LLM request rejected: {last_detail}")
             except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
                 last_detail = f"{type(exc).__name__}: {exc}"
+                # A refused localhost gateway (e.g. OmniRoute not started)
+                # will not come back within the retry window — fail fast so
+                # the chain moves on instead of sleeping through retries on
+                # every LLM call.
+                exc_text = str(exc).lower()
+                if ("127.0.0.1" in url or "localhost" in url) and (
+                    "refused" in exc_text or "10061" in exc_text
+                ):
+                    raise LLMError(f"LLM local gateway refused connection: {last_detail}")
                 if attempt < allowed:
                     time.sleep(self._backoff_seconds(attempt - 1, None))
                     continue

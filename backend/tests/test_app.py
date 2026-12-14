@@ -645,6 +645,29 @@ def test_llm_empty_cache_entry_is_ignored(monkeypatch):
     assert result.text == "fresh answer"
 
 
+def test_llm_localhost_refused_fails_fast(monkeypatch):
+    """A down localhost gateway (OmniRoute off) must not burn retry sleeps."""
+    import urllib.error
+    from app.core import llm as llm_mod
+    from app.core.llm import LLMError
+
+    calls = {"n": 0}
+    slept: list[float] = []
+
+    def fake_urlopen(req, timeout=None):
+        calls["n"] += 1
+        raise urllib.error.URLError("[WinError 10061] No connection could be made because the target machine actively refused it")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: slept.append(s))
+    provider = {"name": "omniroute", "base_url": "http://localhost:20128/v1",
+                "api_key": "k", "model": "m"}
+    with pytest.raises(LLMError):
+        llm._real_chat([{"role": "user", "content": "hi"}], 0.0, None, provider)
+    assert calls["n"] == 1
+    assert slept == []
+
+
 def test_llm_auth_error_fails_fast_without_retry(monkeypatch):
     import urllib.error
     from app.core import llm as llm_mod
