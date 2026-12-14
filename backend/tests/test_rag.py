@@ -150,6 +150,8 @@ def test_case_context_answers_have_no_raw_values(client):
     assert answer.strip()
     assert not re.search(r"\d", answer), f"raw case values leaked: {answer!r}"
     assert "locPctJitter" not in answer and "MDVP" not in answer
+    # Jitter/shimmer column variants must not repeat the same phrase five times.
+    assert answer.lower().count("jitter is in a range shared by both groups") <= 1, answer
 
 
 def test_real_mode_prompt_is_plain_and_output_is_scrubbed(client, monkeypatch):

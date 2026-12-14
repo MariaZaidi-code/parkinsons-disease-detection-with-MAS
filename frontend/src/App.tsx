@@ -160,8 +160,8 @@ export function App() {
   const [metrics, setMetrics] = useState<DiagnosticMetrics>({
     patientId: '—',
     riskProbability: null,
-    riskLabel: 'NO RUN YET',
-    riskSubtext: 'Pick a case in the header and press RUN to diagnose it',
+    riskLabel: 'No run yet',
+    riskSubtext: 'Pick a case above and press Run to screen it',
     cited: {},
     busMessages: 0,
     accuracyPct: null,
@@ -182,27 +182,36 @@ export function App() {
   const feedRef = useRef<TraceFeedEntry[]>(feed);
   feedRef.current = feed;
   const seenMsgIds = useRef<Set<string>>(new Set());
+  // True while the SSE backlog replay (sent on every (re)connect) is being
+  // drained: replayed historical events must not pollute the fresh trace
+  // or leave agents stuck on "Working" before anything has run.
+  const suppressReplayRef = useRef(true);
 
-  // Case list for the header selector (GET /api/cases)
+  // Case list for the header selector (GET /api/cases). The backend's
+  // first load can be slow (or the server may still be starting), so retry
+  // for up to ~2 minutes instead of giving up with a dead Run button.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const c = await getCases();
-        if (cancelled) return;
-        const list = c.cases ?? [];
-        setCaseOptions(list);
-        if (list.length > 0 && !selectedCaseId) {
-          setSelectedCaseId(list[0]?.case_id ?? null);
+      for (let attempt = 0; attempt < 40 && !cancelled; attempt++) {
+        try {
+          const c = await getCases();
+          if (cancelled) return;
+          const list = c.cases ?? [];
+          if (list.length > 0) {
+            setCaseOptions(list);
+            setSelectedCaseId((prev) => prev ?? list[0]?.case_id ?? null);
+            return;
+          }
+        } catch {
+          /* server not up yet — retry below */
         }
-      } catch {
-        /* backend offline — selector stays empty, demo run still works */
+        await new Promise((r) => setTimeout(r, 3000));
       }
     })();
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Backend health + real evaluation accuracy for the header pill
@@ -253,9 +262,17 @@ export function App() {
 
   // SSE: bus messages + live reasoning feed + agent activity
   useEffect(() => {
+    suppressReplayRef.current = true;
+    const replayTimer = setTimeout(() => {
+      suppressReplayRef.current = false;
+    }, 2000);
     const es = connectSSE(
       (ev) => {
         if (!ev) return;
+        if (suppressReplayRef.current) {
+          if (ev.id) seenMsgIds.current.add(ev.id);
+          return;
+        }
         if (ev.type === 'stop.requested') {
           setMessages((prev) => [
             ...prev,
@@ -282,13 +299,17 @@ export function App() {
         if (ev.type === 'event' && ev.payload) {
           setEventTick((t) => t + 1);
           const p = ev.payload;
+          // Generic bus announcements ("[x -> all] (event)") carry no
+          // reasoning detail — keep them out of the trace feed.
+          if ((p.tag ?? '').startsWith('COMM') || !p.detail) return;
           const agentId: AgentId = isAgentId(p.agent) ? p.agent : 'diagnosis';
+          const cleanDetail = String(p.detail).replace(`[${p.tag}]`, '').trim();
           const entry: TraceFeedEntry = {
             id: String(p.id ?? `ev-${Date.now()}-${Math.random()}`),
             timestamp: clockNow(),
             agentId,
             agentLabel: AGENT_LABELS[agentId],
-            message: `[${p.tag}] ${p.detail}`,
+            message: `[${p.tag}] ${cleanDetail}`,
           };
           setFeed((prev) =>
             prev.some((f) => f.id === entry.id)
@@ -311,7 +332,10 @@ export function App() {
       },
       () => {},
     );
-    return () => es.close();
+    return () => {
+      clearTimeout(replayTimer);
+      es.close();
+    };
   }, []);
 
   // Cycle active agent highlight while the diorama is playing
@@ -327,6 +351,7 @@ export function App() {
   }, [isPlaying, speed]);
 
   const handleStartSimulation = async () => {
+    suppressReplayRef.current = false;
     setHasStarted(true);
     setIsPlaying(true);
     setRunning(true);
@@ -355,9 +380,15 @@ export function App() {
     }
   };
 
+  // Report text is stored as markdown; present it as plain prose.
+  const plainReportText = reportText
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/^>\s?/gm, '');
+
   const handleExportSummary = () => {
     // Plain-English summary download — no raw data dumps leave the UI.
-    const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([plainReportText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -507,7 +538,7 @@ export function App() {
             className="px-4 py-2 rounded-lg text-[13px] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
             title="Run the screening pipeline on the selected case"
           >
-            {running ? 'Running…' : 'Run'}
+            {running ? 'Running…' : !selectedCaseId ? 'Loading cases…' : 'Run'}
           </button>
         </div>
       </header>
@@ -530,7 +561,7 @@ export function App() {
       </div>
 
       {activeTab === 'Simulation Map' && (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-hidden">
+        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-y-auto lg:overflow-hidden">
           {/* Left column: the team */}
           <section className="lg:col-span-3 flex flex-col gap-2.5 overflow-y-auto pr-0.5">
             <div className="px-1">
@@ -618,6 +649,7 @@ export function App() {
 
             <AgentSimulation3D
               agents={agents}
+              messages={messages}
               activeAgentId={activeAgentId}
               selectedAgentId={selectedAgentId}
               isPlaying={isPlaying}
@@ -902,7 +934,7 @@ export function App() {
               </button>
             </div>
             <pre className="whitespace-pre-wrap text-[13px] text-slate-700 bg-slate-50 p-4 rounded-lg border border-slate-200 leading-relaxed max-h-[60vh] overflow-y-auto">
-              {reportText}
+              {plainReportText}
             </pre>
             <div className="mt-4 flex justify-end gap-2">
               <button

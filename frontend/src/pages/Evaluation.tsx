@@ -69,7 +69,8 @@ export default function PageEvaluation() {
           {meta && (
             <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600">
               {meta.mode === "real" ? "Live AI" : "Practice mode"} · {meta.n_cases} cases ×{" "}
-              {meta.repeats} repeats · {meta.subjects ?? "?"} held-out subjects
+              {meta.repeats} repeats ·{" "}
+              {Array.isArray(meta.subjects) ? meta.subjects.length : meta.subjects ?? "?"} held-out subjects
             </span>
           )}
         </div>

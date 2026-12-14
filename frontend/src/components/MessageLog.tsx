@@ -25,7 +25,12 @@ function plainSummary(m: MessageItem): string {
     (p && typeof p === "object" &&
       (p.summary || p.message || p.detail || p.text || p.note)) ||
     null;
-  if (typeof text === "string" && text.trim()) return toPlainWords(text);
+  if (typeof text === "string" && text.trim()) {
+    if (/\(event\)\s*$/.test(text) || /\bto all\b/.test(text))
+      return "Sent a message to the whole team.";
+    const plain = toPlainWords(text);
+    return plain.charAt(0).toUpperCase() + plain.slice(1);
+  }
   const type = m.type.toLowerCase();
   if (type.includes("observation") || type.includes("observe"))
     return "Shared the case observations with the team.";

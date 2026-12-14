@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Play, Pause, FastForward, RotateCcw, Maximize2, Compass, Volume2, VolumeX } from 'lucide-react';
-import { AgentId, AgentInfo, CameraPreset } from '../types';
+import { AgentId, AgentInfo, CameraPreset, MessageItem } from '../types';
 
 interface AgentSimulation3DProps {
   agents: AgentInfo[];
+  /** Live bus messages — each new agent-to-agent message fires a packet. */
+  messages?: MessageItem[];
   activeAgentId: AgentId | null;
   selectedAgentId: AgentId | null;
   isPlaying: boolean;
@@ -30,6 +32,14 @@ const AGENT_POSITIONS: Record<AgentId, THREE.Vector3> = {
   reporter: new THREE.Vector3(3.2, 0, 2.8),
 };
 
+const SENDER_COLORS: Record<AgentId, string> = {
+  data: '#00E5FF',
+  ml: '#FF2A85',
+  diagnosis: '#8B5CF6',
+  critic: '#F59E0B',
+  reporter: '#10B981',
+};
+
 const ROUTES: [AgentId, AgentId, string][] = [
   ['data', 'ml', '#00E5FF'],
   ['ml', 'diagnosis', '#FF2A85'],
@@ -41,6 +51,7 @@ const ROUTES: [AgentId, AgentId, string][] = [
 
 export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
   agents,
+  messages,
   activeAgentId,
   selectedAgentId,
   isPlaying,
@@ -84,6 +95,32 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
 
   const targetCamPos = useRef(new THREE.Vector3(9.5, 8.8, 10.5));
   const targetLookAt = useRef(new THREE.Vector3(0, 0.5, 0));
+
+  // A2A communication bursts: every NEW bus message between two agents
+  // queues a packet that flies sender -> receiver in the scene (see the
+  // render loop). Seen ids are seeded on first sight so an SSE replay
+  // backlog never floods the scene with stale packets.
+  const burstQueueRef = useRef<Array<{ from: AgentId; to: AgentId }>>([]);
+  const seenBurstIdsRef = useRef<Set<string>>(new Set());
+  const burstSeededRef = useRef(false);
+
+  useEffect(() => {
+    if (!messages) return;
+    if (!burstSeededRef.current) {
+      messages.forEach((m) => seenBurstIdsRef.current.add(m.id));
+      burstSeededRef.current = true;
+      return;
+    }
+    for (const m of messages) {
+      if (seenBurstIdsRef.current.has(m.id)) continue;
+      seenBurstIdsRef.current.add(m.id);
+      const from = m.sender as AgentId;
+      const to = m.receiver as AgentId;
+      if (!(from in AGENT_POSITIONS) || !(to in AGENT_POSITIONS) || from === to) continue;
+      burstQueueRef.current.push({ from, to });
+      if (burstQueueRef.current.length > 24) burstQueueRef.current.shift();
+    }
+  }, [messages]);
   // True only while the camera should glide toward a newly chosen preset.
   // Cleared when the glide finishes OR when the user grabs the camera, so
   // the per-frame lerp never fights manual orbiting (the "camera jump" bug).
@@ -375,6 +412,15 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
       speedOffset: number;
     }
     const packets: Packet[] = [];
+    // Route line materials keyed "from->to" so a real message can flash
+    // its route (both directions share one visual line per ROUTES pair).
+    const routeLines = new Map<string, THREE.LineBasicMaterial>();
+    const routeKey = (a: AgentId, b: AgentId) => {
+      const pair = ROUTES.find(
+        ([f, t]) => (f === a && t === b) || (f === b && t === a)
+      );
+      return pair ? `${pair[0]}->${pair[1]}` : `${a}->${b}`;
+    };
 
     ROUTES.forEach(([fromId, toId, hex], idx) => {
       const start = AGENT_POSITIONS[fromId].clone().setY(0.16);
@@ -388,25 +434,108 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
       const lineMat = new THREE.LineBasicMaterial({
         color: hex,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.16,
       });
+      routeLines.set(`${fromId}->${toId}`, lineMat);
       scene.add(new THREE.Line(lineGeo, lineMat));
 
-      // Two glowing packets per path
+      // Two faint ambient packets per path — background life only; real
+      // messages get the bright burst packets below.
       for (let p = 0; p < 2; p++) {
         const packetMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.095, 12, 12),
-          new THREE.MeshBasicMaterial({ color: hex })
+          new THREE.SphereGeometry(0.055, 10, 10),
+          new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.5 })
         );
         scene.add(packetMesh);
         packets.push({
           mesh: packetMesh,
           curve,
           t: p * 0.5 + idx * 0.13,
-          speedOffset: 0.28 + (idx % 3) * 0.06,
+          speedOffset: 0.14 + (idx % 3) * 0.03,
         });
       }
     });
+
+    // Event-driven A2A bursts: bright packet + trail flying the arc from
+    // sender to receiver, a route flash, and an arrival ripple + receiver
+    // pop when it lands.
+    let sceneElapsed = 0;
+    interface Burst {
+      group: THREE.Group;
+      halo: THREE.Mesh;
+      trail: THREE.Line;
+      trailGeo: THREE.BufferGeometry;
+      curve: THREE.QuadraticBezierCurve3;
+      t: number;
+      from: AgentId;
+      to: AgentId;
+      arrived: boolean;
+    }
+    interface Ripple {
+      mesh: THREE.Mesh;
+      age: number;
+    }
+    const bursts: Burst[] = [];
+    const ripples: Ripple[] = [];
+    const pulseUntil = new Map<AgentId, number>();
+    const flashUntil = new Map<string, number>();
+
+    const spawnBurst = (from: AgentId, to: AgentId) => {
+      const color = new THREE.Color(SENDER_COLORS[from]);
+      const start = AGENT_POSITIONS[from].clone().setY(1.0);
+      const end = AGENT_POSITIONS[to].clone().setY(1.0);
+      const mid = start.clone().lerp(end, 0.5);
+      mid.y += 0.85;
+      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 14, 14),
+        new THREE.MeshBasicMaterial({ color: '#FFFFFF' })
+      );
+      group.add(core);
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.17, 14, 14),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      group.add(halo);
+      group.position.copy(start);
+      scene.add(group);
+
+      const trailGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(40));
+      trailGeo.setDrawRange(0, 0);
+      const trail = new THREE.Line(
+        trailGeo,
+        new THREE.LineBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      scene.add(trail);
+      bursts.push({ group, halo, trail, trailGeo, curve, t: 0, from, to, arrived: false });
+      flashUntil.set(routeKey(from, to), sceneElapsed + 0.9);
+    };
+
+    const disposeBurst = (burst: Burst) => {
+      scene.remove(burst.group);
+      scene.remove(burst.trail);
+      burst.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        (mesh.material as THREE.Material)?.dispose();
+      });
+      burst.trailGeo.dispose();
+      (burst.trail.material as THREE.Material).dispose();
+    };
 
     // Raycaster for clicking 3D robots — select only on a real click
     // (pointerup within a few px of pointerdown), never on drag/orbit.
@@ -492,6 +621,10 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
 
         const scalePulse = isHighlighted ? 1.12 + Math.sin(elapsed * 6) * 0.06 : 1.0;
         ring.scale.set(scalePulse, scalePulse, 1);
+        // Arrival pop: a delivered message briefly enlarges the receiver.
+        const pulseLeft = (pulseUntil.get(id) ?? 0) - elapsed;
+        const pop = pulseLeft > 0 ? 1 + 0.16 * Math.sin((1 - pulseLeft / 0.55) * Math.PI) : 1;
+        bot.scale.setScalar(Math.max(1, pop));
 
         // Project 3D position to 2D floating HTML badge
         const badgeEl = labelRefs.current[id];
@@ -512,6 +645,64 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
         }
         const pos = pkt.curve.getPoint(pkt.t);
         pkt.mesh.position.copy(pos);
+      });
+
+      // A2A bursts: spawn from the message queue, fly the arc, land with a
+      // ripple + receiver pop, then clean up.
+      sceneElapsed = elapsed;
+      let spawned = 0;
+      while (burstQueueRef.current.length > 0 && bursts.length < 14 && spawned < 3) {
+        const next = burstQueueRef.current.shift()!;
+        spawnBurst(next.from, next.to);
+        spawned += 1;
+      }
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const burst = bursts[i]!;
+        if (playing) burst.t = Math.min(1, burst.t + delta * 0.85 * spd);
+        burst.group.position.copy(burst.curve.getPoint(burst.t));
+        burst.halo.scale.setScalar(1 + Math.sin(elapsed * 16) * 0.22);
+        burst.trailGeo.setDrawRange(0, Math.max(2, Math.floor(burst.t * 40) + 1));
+        if (burst.t >= 1 && !burst.arrived) {
+          burst.arrived = true;
+          pulseUntil.set(burst.to, elapsed + 0.55);
+          const rippleMesh = new THREE.Mesh(
+            new THREE.RingGeometry(0.2, 0.27, 40),
+            new THREE.MeshBasicMaterial({
+              color: SENDER_COLORS[burst.from],
+              transparent: true,
+              opacity: 0.85,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          rippleMesh.rotation.x = -Math.PI / 2;
+          const endPos = AGENT_POSITIONS[burst.to];
+          rippleMesh.position.set(endPos.x, 0.18, endPos.z);
+          scene.add(rippleMesh);
+          ripples.push({ mesh: rippleMesh, age: 0 });
+          disposeBurst(burst);
+          bursts.splice(i, 1);
+          continue;
+        }
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const ripple = ripples[i]!;
+        ripple.age += delta;
+        const s = 1 + ripple.age * 3.4;
+        ripple.mesh.scale.set(s, s, 1);
+        const mat = ripple.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, 0.85 - ripple.age * 1.7);
+        if (ripple.age > 0.55) {
+          scene.remove(ripple.mesh);
+          ripple.mesh.geometry.dispose();
+          mat.dispose();
+          ripples.splice(i, 1);
+        }
+      }
+      routeLines.forEach((mat, key) => {
+        const flashing = (flashUntil.get(key) ?? 0) > elapsed;
+        const target = flashing ? 0.8 : 0.16;
+        mat.opacity += (target - mat.opacity) * 0.18;
       });
 
       renderer.render(scene, camera);

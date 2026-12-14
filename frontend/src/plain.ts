@@ -128,9 +128,17 @@ export function toPlainWords(text: string | null | undefined): string {
     " ",
   );
   out = out.replace(/\b\.\d+\b/g, " ");
+  out = out.replace(/\bPD\b/g, "Parkinson's");
+  out = out.replace(/\bHEALTHY\b/g, "healthy");
+  out = out.replace(/\s*->\s*/g, " to ");
   out = out.replace(/[ \t]{2,}/g, " ");
   out = out.replace(/\s+([.,!?;:])/g, "$1");
   out = out.replace(/(^|\n)\s*[.,;:]\s*/g, "$1");
   out = out.replace(/\s+-\s+/g, " ");
+  out = out.replace(/\(\s*\)/g, "");
+  out = out.replace(/\(s\)/g, "s");
+  // Collapse mechanical repeats from code-name mapping ("jitter, jitter, jitter").
+  out = out.replace(/\b(\w+)(?:\s*,\s*\1\b)+/gi, "$1");
+  out = out.replace(/\b(\w+)(?:\s+\1\b)+/gi, "$1");
   return out.trim();
 }

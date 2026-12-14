@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import threading
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -43,6 +44,25 @@ app.add_middleware(
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 RESULTS_DIR = os.path.abspath(RESULTS_DIR)
+
+
+def _warmup() -> None:
+    """Pre-load the ML pipeline + RAG index in the background.
+
+    Without this, the first /api/cases call pays the full dataset/model
+    load time and the UI's Run button sits disabled with no explanation.
+    """
+    try:
+        ml_agent._ensure_loaded()  # noqa: SLF001
+    except Exception:
+        pass
+    try:
+        rag.ensure_index()
+    except Exception:
+        pass
+
+
+threading.Thread(target=_warmup, daemon=True).start()
 
 
 class RunBody(BaseModel):
@@ -278,7 +298,9 @@ def _plain_case_phrases(case: dict) -> str:
             phrases.append(f"{word} is in a range shared by both groups")
         else:
             phrases.append(f"{word} sits outside both typical ranges")
-    return "; ".join(phrases)
+    # Many dataset columns map to the same plain feature (five jitter
+    # variants, five shimmer variants) — say each distinct finding once.
+    return "; ".join(list(dict.fromkeys(phrases))[:5])
 
 
 def _plain_english(text: str) -> str:

@@ -134,12 +134,12 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
             </div>
             <div className="px-5 pb-4 flex items-start gap-2 flex-wrap">
               <BookOpen className="w-3.5 h-3.5 text-slate-400 mt-0.5" />
-              {resp.sources.map((s) => (
+              {[...new Set(resp.sources.map(sourceLabel))].map((label) => (
                 <span
-                  key={s}
+                  key={label}
                   className="text-[11px] px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-slate-500"
                 >
-                  {sourceLabel(s)}
+                  {label}
                 </span>
               ))}
             </div>
