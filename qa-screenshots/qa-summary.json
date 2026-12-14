@@ -1,0 +1,85 @@
+{
+  "screenshots": [
+    "01-overview-idle.png",
+    "02-running-start.png",
+    "03-running-mid.png",
+    "03b-anim-0.png",
+    "03b-anim-1.png",
+    "03b-anim-2.png",
+    "03b-anim-3.png",
+    "03b-anim-4.png",
+    "04-result-overview.png",
+    "05-team-activity.png",
+    "06-timeline.png",
+    "07-memory.png",
+    "08-ask-empty.png",
+    "09-ask-answer.png",
+    "10-evaluation.png",
+    "11-report-modal.png",
+    "12-mobile-overview.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "bad_responses": [],
+  "checks": {
+    "title_visible": {
+      "pass": true,
+      "detail": ""
+    },
+    "canvas_present": {
+      "pass": true,
+      "detail": "canvases=1"
+    },
+    "idle_prompt_or_hint": {
+      "pass": true,
+      "detail": ""
+    },
+    "no_numeric_leak_idle": {
+      "pass": true,
+      "detail": "percent leak on idle"
+    },
+    "result_appears": {
+      "pass": true,
+      "detail": ""
+    },
+    "result_plain_words": {
+      "pass": true,
+      "detail": "Leans toward Parkinson's"
+    },
+    "team_activity_content": {
+      "pass": true,
+      "detail": "Parkinson's Screening\nMulti-agent voice screening \u00b7 teaching prototype\nRunning\nAI live\nOverview\nTeam Activity\nTimeline\nMemory\nAsk\nEvaluation\nConnected\nCase\ns0::s0_r0\ns0::s0_r1\ns0::s0_r2\ns1::s1_r0\ns1::"
+    },
+    "timeline_content": {
+      "pass": true,
+      "detail": "Parkinson's Screening\nMulti-agent voice screening \u00b7 teaching prototype\nRunning\nAI live\nOverview\nTeam Activity\nTimeline\nMemory\nAsk\nEvaluation\nConnected\nCase\ns0::s0_r0\ns0::s0_r1\ns0::s0_r2\ns1::s1_r0\ns1::"
+    },
+    "memory_content": {
+      "pass": true,
+      "detail": ""
+    },
+    "ask_answer_present": {
+      "pass": true,
+      "detail": ""
+    },
+    "ask_answer_no_digits": {
+      "pass": true,
+      "detail": "Answer\nAI answer\nJitter is the tiny, natural wobble in your voice from one vibration to the next. A healthy voice stays very steady, while a Parkinson's voice often wobbles a bit more. That extra wobb"
+    },
+    "evaluation_rows": {
+      "pass": true,
+      "detail": "rows=10"
+    },
+    "report_modal_content": {
+      "pass": true,
+      "detail": ""
+    },
+    "mobile_run_visible": {
+      "pass": true,
+      "detail": ""
+    }
+  },
+  "result_line": "Leans toward Parkinson's",
+  "ask_answer": "Answer\nAI answer\nJitter is the tiny, natural wobble in your voice from one vibration to the next. A healthy voice stays very steady, while a Parkinson's voice often wobbles a bit more. That extra wobble \u2014 higher jitter \u2014 is a sign the vocal cords aren't holding a perfectly even pitch. It's one of the clues the system listens for, though on its own it doesn't tell the whole story.\nVoice biomarkers guide\nVoice biomarkers guide\nHow the system works\nHow the system works"
+}
