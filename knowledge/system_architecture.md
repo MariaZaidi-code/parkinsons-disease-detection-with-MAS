@@ -18,11 +18,11 @@ presses stop.
 Tree-of-Thought (ToT) does not search to a maximum depth. It runs exactly
 one selection round: the LLM must return precisely three branches —
 `PD`, `HEALTHY` and `UNCERTAIN` — each with a list of named feature
-evidence and a feasibility score between 0 and 1. The branch with the
+evidence and a score for how well it fits. The branch with the
 chosen `best` label wins; if the best branch is `UNCERTAIN`, the label is
 resolved from the deterministic feature-range evidence summary instead.
 The loop then stops immediately with stop reason `final_answer` (logged as
-step 4 of 4: three branches plus the selection). If the LLM output is
+the final step, after the three branches). If the LLM output is
 invalid JSON, one retry is allowed; after that a deterministic
 range-based fallback builds the same three branches from PD-like versus
 healthy-like feature counts and selects the most feasible one.
@@ -31,27 +31,26 @@ healthy-like feature counts and selects the most feasible one.
 
 The Critic approves a result only when it has no issues and no
 hallucinations. It checks that the label is `PD` or `HEALTHY`, that
-confidence is within 0..1, and that a reasoning trace exists so the
+confidence is in a sensible range, and that a reasoning trace exists so the
 decision is explainable. It verifies grounding: every cited feature value
 must match the case's actual features. It compares the cited evidence
 against the healthy/PD training ranges — for example a `HEALTHY` answer is
 flagged when two or more PD-direction features (jitter, shimmer, NHR, PPE,
 RPDE and similar) lie outside the healthy range, or when key voice
 features conflict. It cross-checks the ML model: a label that disagrees
-with the ML output is an issue when the ML probability is at least 0.15
-away from the threshold, and high confidence (>= 0.85) is flagged when the
-model abstains or the range evidence is mixed. Low confidence (< 0.60)
-also blocks approval. Feedback is concrete and names the features
-involved, and the Diagnosis Agent may revise at most twice
-(`max_revisions = 2`) before the result stands with its issues recorded.
+with the ML output by a clear margin is an issue, and very high confidence
+is flagged when the model abstains or the range evidence is mixed. Very
+low confidence also blocks approval. Feedback is concrete and names the
+features involved, and the Diagnosis Agent may revise at most twice
+before the result stands with its issues recorded.
 
 ## Memory layers: sensory, short-term and episodic
 
 The system has three memory layers with different lifetimes. Sensory
 memory holds the raw observation of the current case only and is cleared
-at the start of every case. Short-term memory is a sliding window
-(default 20 entries) of recent messages and case outcomes within the
-session. Episodic memory is persisted to disk (`memory/episodic.json`) and
+at the start of every case. Short-term memory is a sliding window of
+recent messages and case outcomes within the session. Episodic memory is
+persisted to disk (`memory/episodic.json`) and
 stores past errors across restarts: the case signature, the wrong answer,
 the Critic's feedback, the fix that was applied and a timestamp; when a
 new case arrives, `find_similar` ranks those past entries by similarity
@@ -63,11 +62,11 @@ Every time a memory entry is actually used in a decision it is recorded in
 
 The Ask endpoint (`POST /api/ask`) answers questions from the knowledge
 notes in `knowledge/` (voice biomarkers plus this architecture note).
-Retrieval splits each note into heading-aware chunks of about 900
-characters and ranks them with TF-IDF cosine similarity; chunks below a
-minimum similarity threshold (default 0.05) are treated as no relevant
-passage, so off-topic questions get an honest "not in the knowledge base"
-answer instead of irrelevant context. In `real` LLM mode a hosted model
+Retrieval splits each note into short heading-aware passages and ranks
+them by how closely their wording matches the question; passages that
+barely match are treated as no relevant passage, so off-topic questions
+get an honest "not in the knowledge base" answer instead of irrelevant
+context. In `real` LLM mode a hosted model
 writes the answer grounded only in the retrieved chunks, and if the
 endpoint is unreachable the retrieved passages are returned verbatim with
 `fallback_used=true`. In `mock` mode (the offline default) no model is

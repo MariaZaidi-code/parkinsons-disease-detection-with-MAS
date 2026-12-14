@@ -102,3 +102,77 @@ def test_ask_no_match_is_honest(client):
     body = r.json()
     assert body["sources"] == []
     assert "no relevant passages" in body["answer"].lower()
+
+
+def test_ask_answers_contain_no_numbers_or_jargon(client):
+    import re
+
+    for q in [
+        "What is jitter and why does it matter?",
+        "How does the Tree-of-Thought loop decide when to stop?",
+        "What does the critic check before approving an answer?",
+        "What is the difference between episodic and short-term memory?",
+    ]:
+        r = client.post("/api/ask", json={"question": q})
+        assert r.status_code == 200, q
+        answer = r.json()["answer"]
+        assert not re.search(r"\d", answer), f"numeric leak in answer to {q!r}: {answer!r}"
+        for jargon in ("TF-IDF", "cosine", "feasibility", "threshold", "knowledge/"):
+            assert jargon.lower() not in answer.lower(), f"{jargon} leaked for {q!r}"
+
+
+def test_case_context_answers_have_no_raw_values(client):
+    import re
+
+    from app.ml.ml_agent import ml_agent
+
+    ml_agent._ensure_loaded()
+    cid = list(ml_agent._cases.keys())[0]
+    r = client.post("/api/ask", json={"question": "Which features matter most?", "case_id": cid})
+    assert r.status_code == 200
+    answer = r.json()["answer"]
+    assert answer.strip()
+    assert not re.search(r"\d", answer), f"raw case values leaked: {answer!r}"
+    assert "locPctJitter" not in answer and "MDVP" not in answer
+
+
+def test_real_mode_prompt_is_plain_and_output_is_scrubbed(client, monkeypatch):
+    """Groq/real path: prompt demands plain English, output is scrubbed."""
+    import re
+    from types import SimpleNamespace
+
+    # Patch the settings object app.api actually uses: test_app reloads the
+    # config module (test_eval_runs_mock_small), after which
+    # app.core.config.settings and app.api.settings are different objects.
+    from app import api as api_mod
+    from app.ml.ml_agent import ml_agent
+
+    captured: dict = {}
+
+    def fake_chat(messages, temperature=0.0, tag="", **kwargs):
+        captured["messages"] = messages
+        return SimpleNamespace(
+            text=(
+                "Jitter locPctJitter=0.00218 was about 91% higher with a "
+                "TF-IDF cosine score of 0.42 and a feasibility threshold "
+                "of 0.15 in knowledge/voice_biomarkers.md#3."
+            )
+        )
+
+    monkeypatch.setattr(api_mod.settings, "llm_mode", "real")
+    monkeypatch.setattr(api_mod.llm, "chat", fake_chat)
+    ml_agent._ensure_loaded()
+    cid = list(ml_agent._cases.keys())[0]
+    r = client.post("/api/ask", json={"question": "What is jitter?", "case_id": cid})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["mode"] == "real"
+    answer = body["answer"]
+    assert not re.search(r"\d", answer), f"numbers survived scrubbing: {answer!r}"
+    assert "locPctJitter" not in answer
+    assert "tf-idf" not in answer.lower() and "cosine" not in answer.lower()
+    system_prompt = captured["messages"][0]["content"].lower()
+    assert "plain" in system_prompt and "never include numbers" in system_prompt
+    user_prompt = captured["messages"][1]["content"]
+    case_section = user_prompt.split("About the selected case")[-1]
+    assert not re.search(r"\d", case_section), "raw case values entered the prompt"

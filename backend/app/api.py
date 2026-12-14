@@ -213,6 +213,105 @@ _ASK_STOPWORDS = {
     "tell", "about", "explain", "please", "case", "answer", "question",
 }
 
+# Plain-English names for dataset features. User-facing answers must never
+# contain raw column names or measurements — only these everyday words.
+_FEATURE_PLAIN = {
+    "locPctJitter": "jitter", "locAbsJitter": "jitter", "rapJitter": "jitter",
+    "ppq5Jitter": "jitter", "ddpJitter": "jitter",
+    "locShimmer": "shimmer", "locDbShimmer": "shimmer", "apq3Shimmer": "shimmer",
+    "apq5Shimmer": "shimmer", "apq11Shimmer": "shimmer", "ddaShimmer": "shimmer",
+    "meanAutoCorrHarmonicity": "harmonicity",
+    "meanNoiseToHarmHarmonicity": "noise in the voice",
+    "meanHarmToNoiseHarmonicity": "harmonicity",
+    "RPDE": "voice complexity", "DFA": "voice steadiness", "PPE": "pitch irregularity",
+    "minIntensity": "loudness control", "maxIntensity": "loudness control",
+    "meanIntensity": "loudness control", "MDVP:Fo(Hz)": "pitch",
+    "MDVP:Fhi(Hz)": "highest pitch", "MDVP:Flo(Hz)": "lowest pitch",
+    "MDVP:Jitter(%)": "jitter", "MDVP:Jitter(Abs)": "jitter", "MDVP:RAP": "jitter",
+    "MDVP:PPQ": "jitter", "Jitter:DDP": "jitter", "MDVP:Shimmer": "shimmer",
+    "MDVP:Shimmer(dB)": "shimmer", "Shimmer:APQ3": "shimmer",
+    "Shimmer:APQ5": "shimmer", "MDVP:APQ": "shimmer", "Shimmer:DDA": "shimmer",
+    "NHR": "noise in the voice", "HNR": "harmonicity",
+    "spread1": "pitch variation", "spread2": "pitch variation", "D2": "voice variation",
+}
+
+_JARGON_PLAIN = {
+    "cosine similarity": "closeness",
+    "tf-idf": "text matching",
+    "feasibility score": "fit",
+    "feasibility": "fit",
+    "threshold": "cut-off point",
+    "probabilities": "likelihoods",
+    "probability": "likelihood",
+    "cosine": "closeness",
+    "tokens": "words",
+    "token": "word",
+}
+
+
+def _plain_case_phrases(case: dict) -> str:
+    """Describe a case's features qualitatively — never with values."""
+    feats = case.get("llm_features") or {}
+    ranges = case.get("ranges") or {}
+    phrases: list[str] = []
+    for name, value in list(feats.items())[:10]:
+        bounds = ranges.get(name) or {}
+        healthy, pd = bounds.get("healthy"), bounds.get("pd")
+        if not (isinstance(healthy, (list, tuple)) and len(healthy) == 2
+                and isinstance(pd, (list, tuple)) and len(pd) == 2):
+            continue
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            continue
+        word = _FEATURE_PLAIN.get(name, "this voice feature")
+        in_healthy = healthy[0] <= v <= healthy[1]
+        in_pd = pd[0] <= v <= pd[1]
+        if in_pd and not in_healthy:
+            phrases.append(f"{word} is in the range more typical of Parkinson's voices")
+        elif in_healthy and not in_pd:
+            phrases.append(f"{word} is in the typical healthy range")
+        elif in_healthy and in_pd:
+            phrases.append(f"{word} is in a range shared by both groups")
+        else:
+            phrases.append(f"{word} sits outside both typical ranges")
+    return "; ".join(phrases)
+
+
+def _plain_english(text: str) -> str:
+    """Scrub an answer into plain words: no numbers, code names or jargon.
+
+    Safety net on top of the LLM prompt instructions — whatever the model
+    (or the extractive fallback) produces, the UI only ever shows normal
+    English sentences.
+    """
+    if not text:
+        return text
+    out = text
+
+    def _code_span(m: re.Match) -> str:
+        inner = m.group(1)
+        if re.search(r"\d", inner):
+            return " "
+        cleaned = inner.replace("_", " ").strip()
+        return cleaned if cleaned else " "
+
+    out = re.sub(r"`([^`]*)`", _code_span, out)
+    out = re.sub(r"\b(?:knowledge|backend|docs)/[^\s)]+", "the library notes", out)
+    for raw, plain in _FEATURE_PLAIN.items():
+        out = out.replace(raw, plain)
+    out = re.sub(r"\b[A-Za-z][A-Za-z0-9]*:[A-Za-z][^\s]*", " ", out)
+    out = re.sub(r"\b([A-Za-z]+(?:_[A-Za-z]+)+)\b", lambda m: m.group(1).replace("_", " "), out)
+    for jargon, plain in _JARGON_PLAIN.items():
+        out = re.sub(rf"\b{re.escape(jargon)}\b", plain, out, flags=re.I)
+    out = re.sub(r"\b\d[\d,]*(?:\.\d+)?(?:\s*(?:\.\.|-|–|—|to)\s*\d[\d,]*(?:\.\d+)?)?\s*%?", " ", out)
+    out = re.sub(r"\b\.\d+\b", " ", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\s+([.,!?;:])", r"\1", out)
+    out = re.sub(r"(?m)^\s*[.,;:]\s*", "", out)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
 
 def _extractive_answer(question: str, items: list[dict], case_note: str = "") -> str:
     """Assemble a grounded answer from retrieved passages (mock mode).
@@ -222,11 +321,10 @@ def _extractive_answer(question: str, items: list[dict], case_note: str = "") ->
     offline. Deterministic and always traceable to ``sources``.
     """
     if not items:
-        base = (
-            "The selected case's features are provided in the case context "
-            "below, but no knowledge passage matches this question."
-        )
-        return f"{base}{case_note.strip()}" if case_note.strip() else base
+        base = "I could not find this in the project library, but here is what stands out in the selected case."
+        if case_note.strip():
+            return _plain_english(f"{base} For this case: {case_note.strip().rstrip('.')}.")
+        return base
     keywords = {
         w for w in re.findall(r"[a-z0-9]+", question.lower())
         if len(w) > 2 and w not in _ASK_STOPWORDS
@@ -287,7 +385,16 @@ def _extractive_answer(question: str, items: list[dict], case_note: str = "") ->
         has_heading = first_line.startswith("#")
         heading = segments[0] if has_heading else None
         body = segments[1:] if has_heading else segments
-        scored = [( _hits(seg), i, seg) for i, seg in enumerate(body) if _hits(seg)]
+
+        def _penalty(seg: str) -> int:
+            # Prefer sentences a lay reader can follow as-is: no digits,
+            # code names or file paths.
+            return 2 if (re.search(r"\d", seg) or "`" in seg or "_" in seg or "/" in seg) else 0
+
+        scored = [
+            (_hits(seg) - _penalty(seg), i, seg)
+            for i, seg in enumerate(body) if _hits(seg)
+        ]
         if not scored and item is not items[0]:
             continue
         if scored:
@@ -307,8 +414,8 @@ def _extractive_answer(question: str, items: list[dict], case_note: str = "") ->
         parts.pop()
         answer = " ".join(parts)
     if case_note.strip():
-        answer = f"{answer}\n\nCase context:{case_note.strip()}"
-    return answer.strip()
+        answer = f"{answer}\n\nFor this case: {case_note.strip().rstrip('.')}."
+    return _plain_english(answer)
 
 
 @app.post("/api/ask")
@@ -317,11 +424,14 @@ def ask(body: AskBody):
 
     Retrieval is relevance-filtered: questions with no matching passage get
     an honest no-match answer (empty ``sources``) instead of irrelevant
-    context being forced into the prompt. In real mode a hosted model
-    writes the answer grounded only in the retrieved passages; when that
-    endpoint is unreachable the passages are returned verbatim with
-    ``fallback_used=true``. In mock mode (offline default) the answer is
-    assembled extractively from the retrieved passages.
+    context being forced into the prompt. Answers are written for a
+    non-technical reader: plain everyday English, no numbers, scores,
+    measurements, file names or technical jargon (enforced in the prompt
+    and scrubbed on the way out). In real mode a hosted model (Groq when
+    configured) writes the answer grounded only in the retrieved passages;
+    when that endpoint is unreachable the answer falls back to plain
+    library passages with ``fallback_used=true``. In mock mode the answer
+    is assembled extractively from the retrieved passages.
     """
     q = body.question.strip()
     if not q:
@@ -330,36 +440,22 @@ def ask(body: AskBody):
     context = "\n\n".join(
         f"[{it.get('source_id', 'knowledge')}]\n{it.get('text', '')}" for it in items
     )
+    case_phrases = ""
     case_note = ""
     if body.case_id:
         ml_agent._ensure_loaded()  # noqa: SLF001
         c = ml_agent._cases.get(body.case_id)  # noqa: SLF001
         if c is None:
             raise HTTPException(status_code=404, detail="case not found")
-        feats = c.get("llm_features", {}) or {}
-        ranges = c.get("ranges", {}) or {}
-
-        def _fmt_bounds(bounds) -> str:
-            if isinstance(bounds, (list, tuple)) and len(bounds) == 2:
-                return f"{bounds[0]}..{bounds[1]}"
-            return "?"
-
-        preview_parts = []
-        for k, v in list(feats.items())[:12]:
-            bounds = ranges.get(k) or {}
-            if bounds:
-                preview_parts.append(
-                    f"{k}={v} (healthy {_fmt_bounds(bounds.get('healthy'))}, "
-                    f"PD {_fmt_bounds(bounds.get('pd'))})"
-                )
-            else:
-                preview_parts.append(f"{k}={v}")
-        preview = ", ".join(preview_parts)
-        case_note = (
-            f"\n\nSelected case {body.case_id} "
-            f"(subject {c['subject_id']}, recording {c['recording_id']}). "
-            f"LLM feature preview: {preview}"
-        )
+        # Qualitative only: raw measurements and ranges never enter the
+        # prompt or the answer — the model (and reader) only see plain
+        # descriptions like "jitter is in the typical healthy range".
+        case_phrases = _plain_case_phrases(c)
+        if case_phrases:
+            case_note = (
+                "\n\nAbout the selected case (describe only in plain words; "
+                f"never quote values): {case_phrases}"
+            )
     mode = str(settings.llm_mode).lower()
     sources = [it.get("source_id") for it in items]
     # No relevant passage and no case context: say so instead of forcing
@@ -383,18 +479,30 @@ def ask(body: AskBody):
         # canned JSON, which never addressed the question at all.
         return {
             "question": q,
-            "answer": _extractive_answer(q, items, case_note),
+            "answer": _extractive_answer(q, items, case_phrases),
             "sources": sources,
             "mode": settings.llm_mode,
             "fallback_used": False,
         }
     system = (
-        "You are the explanation assistant of a Parkinson's voice-biomarker "
-        "decision-support prototype for a university assignment. Answer ONLY "
-        "from the context provided. If the context does not contain the "
-        "answer, say so plainly. This is a teaching prototype, not a medical "
-        "device: do not give medical advice or diagnostic conclusions about "
-        "individual patients."
+        "You explain a Parkinson's voice-screening teaching prototype to a "
+        "non-technical reader. Write in plain, everyday English with short, "
+        "friendly sentences. Answer ONLY from the context provided; if the "
+        "context does not contain the answer, say so plainly and suggest a "
+        "related topic the reader could ask about instead.\n"
+        "Strict rules:\n"
+        "- Never include numbers, percentages, scores, measurements, units, "
+        "file names, code names or dataset column names. If the context "
+        "mentions a value, describe the idea in words instead (for example "
+        "'a little higher than usual' rather than any figure).\n"
+        "- Avoid technical jargon such as TF-IDF, cosine, threshold, "
+        "feasibility, probability or tokens. Use simple names for voice "
+        "features: jitter, shimmer, pitch, noise in the voice, voice "
+        "complexity, pitch irregularity.\n"
+        "- Aim for a short answer: a few sentences, or at most four short "
+        "bullet points with no numbers.\n"
+        "- This is a teaching prototype, not a medical device: do not give "
+        "medical advice or diagnostic conclusions about individual patients."
     )
     user = f"Context:\n{context}{case_note}\n\nQuestion: {q}"
     fallback_used = False
@@ -408,21 +516,17 @@ def ask(body: AskBody):
             temperature=0.0,
             tag="ask",
         )
-        answer = (result.text or "").strip()
+        answer = _plain_english((result.text or "").strip())
         if not answer:
             raise RuntimeError("empty LLM answer")
         if "mock deterministic response" in answer.lower():
             raise RuntimeError("mock client cannot answer questions")
     except Exception:
         fallback_used = True
-        excerpts = "\n\n".join(
-            f"- ({it.get('source_id', 'knowledge')}) {it.get('text', '')[:700]}"
-            for it in items[:3]
-        )
         answer = (
-            "The LLM endpoint is currently unavailable, so here are the "
-            "retrieved knowledge passages that best match your question "
-            f"(rerun `python scripts/check_llm.py` to re-test connectivity):\n\n{excerpts}"
+            "The AI service is unavailable right now, so here is what the "
+            "project library says instead: "
+            + _extractive_answer(q, items, case_phrases)
         )
     return {
         "question": q,

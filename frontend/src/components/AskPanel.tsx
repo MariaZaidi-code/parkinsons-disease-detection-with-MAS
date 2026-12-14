@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Sparkles, AlertTriangle, BookOpen } from "lucide-react";
 import { askQuestion } from "../api";
+import { sourceLabel } from "../plain";
 import type { AskResponse } from "../types";
 
 const SUGGESTIONS = [
@@ -33,8 +34,8 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
       const r = await askQuestion(trimmed, caseId);
       setResp(r);
       setQ("");
-    } catch (e: any) {
-      setErr(`Ask failed (${e?.message ?? "network error"}). Is the backend running on :8000?`);
+    } catch {
+      setErr("We could not reach the server. Please try again in a moment.");
     } finally {
       setBusy(false);
     }
@@ -47,27 +48,22 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
           <Sparkles className="w-4 h-4 text-cyan-400" />
           Ask &amp; Explain
         </h2>
-        <span className="text-[11px] font-mono px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
+        <span className="text-[11px] px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
           {caseId ? (
             <>
-              context: <span className="text-violet-300">{caseId}</span>
+              Selected case: <span className="text-violet-300">{caseId}</span>
             </>
           ) : (
-            <>context: knowledge base only (no case selected)</>
+            <>No case selected — library answers only</>
           )}
         </span>
       </div>
 
       <p className="text-xs text-slate-400 leading-relaxed">
-        Answers are grounded by retrieval over the{" "}
-        <span className="font-mono text-slate-300">knowledge/</span> notes
-        (voice biomarkers + system architecture), split into passages with a
-        relevance threshold — off-topic questions get an honest "no relevant
-        passages" instead of forced context. In live mode the configured LLM
-        writes the answer; if the endpoint is unreachable the retrieved
-        passages are shown verbatim and flagged <b>fallback</b>. In mock mode
-        the answer is assembled from the retrieved passages and labelled{" "}
-        <b>MOCK</b>. Teaching prototype — not a medical device.
+        Ask in your own words. Answers come from the project library and are
+        written in plain English — no scores, measurements or technical
+        terms. If the AI service is unavailable, the matching library
+        passages are shown instead. Teaching prototype — not a medical device.
       </p>
 
       <form
@@ -121,24 +117,19 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
               <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
                 Answer
               </span>
-              <span className="flex items-center gap-2">
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300">
-                  {resp.mode === "mock" ? "LLM: MOCK" : `LLM: ${resp.mode}`}
+              {resp.fallback_used ? (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300">
+                  Library passages · AI unavailable
                 </span>
-                {resp.fallback_used ? (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300">
-                    FALLBACK (endpoint down — raw passages)
-                  </span>
-                ) : resp.mode === "mock" ? (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/50 text-sky-300">
-                    MOCK · assembled from retrieved passages
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300">
-                    LLM ANSWER
-                  </span>
-                )}
-              </span>
+              ) : resp.mode === "mock" ? (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/50 text-sky-300">
+                  Library answer
+                </span>
+              ) : (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300">
+                  AI answer
+                </span>
+              )}
             </div>
             <div className="p-4 text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
               {resp.answer}
@@ -148,9 +139,9 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
               {resp.sources.map((s) => (
                 <span
                   key={s}
-                  className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-400"
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-400"
                 >
-                  {s}
+                  {sourceLabel(s)}
                 </span>
               ))}
             </div>

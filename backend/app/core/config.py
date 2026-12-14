@@ -117,6 +117,16 @@ def get_settings() -> Settings:
         alias = field.alias or name
         if alias in os.environ:
             kwargs[name] = os.environ[alias]
+    # Groq is the recommended hosted provider: if a GROQ_API_KEY is present
+    # in the environment (or .env) and nothing more specific was configured,
+    # use Groq in real mode. Explicit LLM_* settings always win. Tests set
+    # LLM_MODE=mock explicitly, so they stay offline and deterministic.
+    groq_key = os.environ.get("GROQ_API_KEY", "")
+    if groq_key:
+        kwargs.setdefault("llm_api_key", groq_key)
+        kwargs.setdefault("llm_base_url", "https://api.groq.com/openai/v1")
+        kwargs.setdefault("llm_model", "llama-3.3-70b-versatile")
+        kwargs.setdefault("llm_mode", "real")
     try:
         resolved = Settings(**kwargs)  # type: ignore[arg-type]
     except Exception:

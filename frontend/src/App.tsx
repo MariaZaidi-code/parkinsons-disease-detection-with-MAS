@@ -29,6 +29,7 @@ import {
   getResults,
   connectSSE,
 } from './api';
+import { certaintyWords, humanizeFeature, toPlainWords } from './plain';
 import MessageLog from './components/MessageLog';
 import RequirementTracker from './components/RequirementTracker';
 import MemoryPanels from './components/MemoryPanels';
@@ -51,56 +52,56 @@ const INITIAL_AGENTS: AgentInfo[] = [
     id: 'data',
     botName: 'DATA_BOT',
     title: 'DATA AGENT',
-    roleSubtitle: 'Loads case features + retrieves RAG evidence',
+    roleSubtitle: 'Reads the voice features and looks up related library notes',
     status: 'IDLE',
     progress: 0,
     colorHex: '#00E5FF',
     accentClass: 'border-cyan-500/50 shadow-cyan-500/10',
-    metricSummary: 'uci_470_pd_speech.csv',
+    metricSummary: 'Voice recording library',
   },
   {
     id: 'ml',
     botName: 'ML_BOT',
     title: 'ML AGENT',
-    roleSubtitle: 'Random-forest probability on cited features',
+    roleSubtitle: 'Checks the voice features against patterns from past cases',
     status: 'IDLE',
     progress: 0,
     colorHex: '#FF2A85',
     accentClass: 'border-pink-500/50 shadow-pink-500/10',
-    metricSummary: 'subject-grouped model',
+    metricSummary: 'Learned from past cases',
   },
   {
     id: 'diagnosis',
     botName: 'DIAGNOSIS AGENT',
     title: 'DIAGNOSIS AGENT',
-    roleSubtitle: 'Bounded reasoning loop (ToT) with stop reasons',
+    roleSubtitle: 'Thinks through the case step by step and reaches a verdict',
     status: 'IDLE',
     progress: 0,
     colorHex: '#8B5CF6',
     accentClass: 'border-violet-500/50 shadow-violet-500/10',
-    metricSummary: 'method: tot',
+    metricSummary: 'Step-by-step reasoning',
   },
   {
     id: 'critic',
     botName: 'CRITIC AGENT',
     title: 'CRITIC AGENT',
-    roleSubtitle: 'Evidence + policy audit before any answer ships',
+    roleSubtitle: 'Double-checks the evidence before anything is approved',
     status: 'IDLE',
     progress: 0,
     colorHex: '#F59E0B',
     accentClass: 'border-amber-500/50 shadow-amber-500/10',
-    metricSummary: 'grounding checks',
+    metricSummary: 'Evidence checks',
   },
   {
     id: 'reporter',
     botName: 'REPORTER AGENT',
     title: 'REPORTER AGENT',
-    roleSubtitle: 'Writes the reflection report from logs only',
+    roleSubtitle: 'Writes the plain-English summary report',
     status: 'IDLE',
     progress: 0,
     colorHex: '#10B981',
     accentClass: 'border-emerald-500/50 shadow-emerald-500/10',
-    metricSummary: 'reports/',
+    metricSummary: 'Summary report',
   },
 ];
 
@@ -116,12 +117,11 @@ const INITIAL_FEED: TraceFeedEntry[] = [];
 
 const DEFAULT_REPORT = `# No report yet
 
-- Pick a case in the header and press **RUN** (or click the 3D prompt).
-- The report is then generated from that run: prediction, cited biomarkers,
-  critic verdict, stop reason and memory entries — every claim carries its
-  log id.
+- Pick a case in the header and press **RUN**.
+- The summary then appears here in plain English: what the system leaned
+  toward, which voice features mattered, and whether the checker approved it.
 
-> Decision-support prototype, NOT a medical device.`;
+> Teaching prototype, not a medical device.`;
 
 function isAgentId(v: unknown): v is AgentId {
   return v === 'data' || v === 'ml' || v === 'diagnosis' || v === 'critic' || v === 'reporter';
@@ -143,7 +143,6 @@ export function App() {
   const [eventTick, setEventTick] = useState(0);
   const [mock, setMock] = useState(false);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [fps, setFps] = useState(60);
   const [metrics, setMetrics] = useState<DiagnosticMetrics>({
     patientId: '—',
     riskProbability: null,
@@ -342,20 +341,14 @@ export function App() {
     }
   };
 
-  const handleExportEhr = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      metrics,
-      agents,
-      traces: feed,
-      requirements,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const handleExportSummary = () => {
+    // Plain-English summary download — no raw data dumps leave the UI.
+    const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     const safeId = metrics.patientId.replace(/[^\w.-]+/g, '_');
-    a.download = `${safeId}_mas_ehr_export.json`;
+    a.download = `${safeId}_screening_summary.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -464,16 +457,16 @@ export function App() {
           ))}
         </nav>
 
-        {/* Right Telemetry Status Pills */}
-        <div className="flex items-center gap-2 text-[11px] font-mono">
-          <span className="hidden md:inline-block px-2 py-1 rounded bg-slate-900 border border-slate-800 text-cyan-300">
-            WebGL: {fps} FPS
-          </span>
-          <span className="hidden lg:inline-block px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
-            Bus: {metrics.busMessages} msgs
-          </span>
-          <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-emerald-300">
-            Acc: {metrics.accuracyPct != null ? `${metrics.accuracyPct}%` : '—'}
+        {/* Connection status */}
+        <div className="flex items-center gap-2 text-[11px]">
+          <span
+            className={`px-2.5 py-1 rounded-full border ${
+              backendOnline
+                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                : 'bg-slate-900 border-slate-700 text-slate-400'
+            }`}
+          >
+            {backendOnline == null ? 'Connecting…' : backendOnline ? 'Connected' : 'Offline'}
           </span>
           {caseOptions.length > 0 ? (
             <label className="flex items-center gap-1.5 px-2 py-1 rounded bg-violet-950/60 border border-violet-500/40 text-[11px] font-mono text-violet-300">
@@ -633,7 +626,6 @@ export function App() {
               onChangeSpeed={setSpeed}
               onChangePreset={setCameraPreset}
               onToggleMute={() => setIsMuted((m) => !m)}
-              onFps={setFps}
             />
 
             {/* Bottom Requirement & Guardrail Checklist Strip */}
@@ -699,14 +691,12 @@ export function App() {
                       strokeLinecap="round"
                     />
                   </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-xl font-extrabold text-white">
-                      {metrics.riskProbability != null
-                        ? `${metrics.riskProbability.toFixed(1)}%`
-                        : '—'}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
+                    <span className="text-sm font-extrabold text-white leading-tight">
+                      {certaintyWords(metrics.riskProbability)}
                     </span>
                     <span className="text-[8px] font-mono text-slate-400 mt-0.5">
-                      {metrics.riskProbability != null ? 'PD PROB' : 'NO RUN'}
+                      {metrics.riskProbability != null ? 'HOW SURE' : 'NO RUN YET'}
                     </span>
                   </div>
                 </div>
@@ -721,35 +711,34 @@ export function App() {
                 </div>
               </div>
 
-              {/* Real biomarker values cited by the last run (no invented numbers) */}
-              <div className="grid grid-cols-2 gap-2 mt-3">
+              {/* Voice features behind the answer — names only, no measurements */}
+              <div className="mt-3">
+                <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                  Voice features behind this answer
+                </div>
                 {citedEntries.length === 0 ? (
-                  <div className="col-span-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-500 leading-snug">
-                    No biomarkers cited yet — run a case to see the real feature
-                    values the model actually used.
+                  <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-500 leading-snug">
+                    Run a case to see which voice features mattered.
                   </div>
                 ) : (
-                  citedEntries.map(([k, v]) => (
-                    <div key={k} className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                      <div
-                        className="text-[9px] text-slate-400 uppercase truncate"
-                        title={k}
+                  <div className="flex flex-wrap gap-1.5">
+                    {citedEntries.map(([k]) => (
+                      <span
+                        key={k}
+                        className="px-2 py-1 rounded-full bg-cyan-950/50 border border-cyan-500/30 text-[11px] text-cyan-200"
                       >
-                        {k}
-                      </div>
-                      <div className="text-xs font-bold font-mono text-cyan-300 mt-0.5">
-                        {v}
-                      </div>
-                    </div>
-                  ))
+                        {humanizeFeature(k)}
+                      </span>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
 
-            {/* Episodic Agent Reasoning Trace */}
+            {/* Reasoning trace */}
             <div className="flex-1 p-3 rounded-xl bg-[#0E1422] border border-slate-800/90 flex flex-col min-h-[180px] overflow-hidden">
               <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2 flex items-center justify-between">
-                <span>Episodic Agent Reasoning Trace</span>
+                <span>Reasoning trace</span>
                 {selectedAgentId && (
                   <button
                     onClick={() => setSelectedAgentId(null)}
@@ -762,9 +751,9 @@ export function App() {
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                 {visibleFeed.length === 0 && (
                   <div className="p-3 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-[11px] text-slate-500 leading-snug">
-                    No reasoning events yet. Press <span className="text-cyan-400 font-bold">RUN</span> in
-                    the header — every step (observe, RAG, reasoning, critic,
-                    loop stop) streams here live.
+                    Nothing yet. Press <span className="text-cyan-400 font-bold">RUN</span> in
+                    the header — each step of the team's thinking will appear
+                    here in plain words as it happens.
                   </div>
                 )}
                 {visibleFeed.map((item) => (
@@ -779,7 +768,7 @@ export function App() {
                       <span className="font-semibold text-slate-200">{item.agentLabel}</span>
                       <span>[{item.timestamp}]</span>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">{item.message}</p>
+                    <p className="text-[11px] text-slate-300 leading-snug">{toPlainWords(item.message)}</p>
                   </div>
                 ))}
               </div>
@@ -792,14 +781,14 @@ export function App() {
                 className="w-full py-2.5 px-4 rounded-xl font-bold text-xs tracking-wider text-white bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 hover:brightness-110 transition shadow-[0_0_20px_rgba(56,189,248,0.25)] flex items-center justify-center gap-2"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                GENERATE CLINICAL REPORT
+                View summary report
               </button>
               <button
-                onClick={handleExportEhr}
+                onClick={handleExportSummary}
                 className="w-full py-2 px-4 rounded-xl font-semibold text-xs tracking-wider text-slate-300 bg-slate-900 border border-slate-700 hover:border-cyan-400/50 hover:text-white transition flex items-center justify-center gap-2"
               >
                 <Download className="w-3.5 h-3.5" />
-                EXPORT EHR DATA
+                Download summary
               </button>
             </div>
           </section>
@@ -810,9 +799,9 @@ export function App() {
         <main className="flex-1 p-3 overflow-hidden">
           <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
             <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Multi-Agent Message Bus — live SSE stream</span>
-              <span className="text-[10px] font-mono text-cyan-400">
-                {messages.length} message(s)
+              <span>Team activity</span>
+              <span className="text-[10px] text-cyan-400 normal-case tracking-normal">
+                Live
               </span>
             </div>
             <div className="flex-1 overflow-y-auto pr-1">
@@ -826,7 +815,7 @@ export function App() {
         <main className="flex-1 p-3 overflow-y-auto">
           <div className="max-w-6xl mx-auto w-full space-y-3">
             <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
-              Loops, adaptation &amp; requirement gates — live from logs/events.jsonl
+              Loops, adaptation &amp; requirement gates — updated as runs complete
             </div>
             <RequirementTracker refreshToken={eventTick} />
             <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">

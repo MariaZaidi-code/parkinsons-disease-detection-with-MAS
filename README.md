@@ -48,7 +48,9 @@ cd backend && pip install -r requirements.txt && cd ..
 # 3. install frontend deps
 cd frontend && npm install && cd ..
 
-# 4. (optional) copy env — LLM_MODE=mock is the default, no API key needed
+# 4. (optional) copy env and add your Groq key (recommended provider);
+#    or export GROQ_API_KEY and the backend auto-configures Groq real mode.
+#    LLM_MODE=mock also works with no key (deterministic, offline).
 cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
 
 # 5. (optional) retrain — NOT needed on a fresh clone: the trained model,
@@ -80,8 +82,14 @@ work.
 
 See `.env.example`. Key ones: `DATASET=470|174` (which UCI source to load),
 `LLM_MODE=mock|real`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`,
-`LLM_TEMPERATURE`. In mock mode everything runs with no API key and returns
-deterministic plausible JSON.
+`LLM_TEMPERATURE`. Recommended provider is Groq
+(`https://api.groq.com/openai/v1`, model `llama-3.3-70b-versatile`); if
+`GROQ_API_KEY` is present in the environment and no explicit `LLM_*` values
+are set, the backend uses Groq in real mode automatically. In mock mode
+everything runs with no API key and returns deterministic plausible JSON,
+and Ask answers are assembled from the retrieved library passages.
+Ask answers are always written in plain English — no numbers, scores or
+technical jargon are shown to the reader.
 
 ## Data, training and evaluation honesty
 
@@ -142,9 +150,10 @@ returns it with `?reveal=1`). Tabs:
 3. **Reasoning Logs** — the assignment timeline: every tagged event in order.
 4. **Memory & Replay** — requirement gates (loops with stop reasons),
    three-layer memory, and past reflection reports for replay.
-5. **Ask & Explain** — Gemini-powered RAG Q&A over the knowledge base (+ the
-   selected case as context); falls back to raw retrieved excerpts, flagged
-   `FALLBACK`, when the LLM endpoint is down.
+5. **Ask & Explain** — RAG Q&A over the knowledge base (+ the selected case
+   as plain-language context), answered in normal English with no numbers
+   or jargon (Groq in real mode); falls back to plain library passages,
+   flagged in the UI, when the LLM endpoint is down.
 6. **Evaluation Reports** — results.csv table, charts, generated
    interpretation and eval metadata.
 
