@@ -257,5 +257,5 @@ def test_provider_chain_all_fail_falls_back_to_library(client, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["fallback_used"] is True
-    assert "project library says" in body["answer"]
+    assert "From the project library" in body["answer"]
     assert "jitter" in body["answer"].lower()

@@ -591,6 +591,60 @@ def test_llm_retries_rate_limit_then_succeeds(monkeypatch):
     assert len(slept) == 2  # one backoff between each retryable attempt
 
 
+def test_llm_empty_content_is_retried_then_succeeds(monkeypatch):
+    """Routed reasoning models can return empty content; retry, don't cache."""
+    import urllib.error
+    from app.core import llm as llm_mod
+
+    calls = {"n": 0}
+
+    class _Resp:
+        def __init__(self, content):
+            self._content = content
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": self._content}}]}).encode()
+
+    def fake_urlopen(req, timeout=None):
+        calls["n"] += 1
+        return _Resp("" if calls["n"] < 3 else "real answer")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: None)
+
+    result, attempts = llm._real_chat([{"role": "user", "content": "hi"}], 0.0, None)
+    assert attempts == 3
+    assert result.text == "real answer"
+
+
+def test_llm_empty_cache_entry_is_ignored(monkeypatch):
+    """A poisoned empty cache entry must be treated as a miss, not returned."""
+    from types import SimpleNamespace
+
+    from app.core import llm as llm_mod
+
+    monkeypatch.setattr(llm_mod.settings, "llm_mode", "real")
+    monkeypatch.setattr(llm_mod.llm, "_cache_read", lambda key: {
+        "text": "", "parsed": None, "tokens_in": 10, "tokens_out": 1024,
+        "latency_s": 1.0, "cached": False,
+    })
+    monkeypatch.setattr(llm_mod.llm, "_cache_write", lambda key, payload: None)
+
+    def fake_real_chat(messages, temperature, json_schema, provider=None):
+        return SimpleNamespace(text="fresh answer", parsed=None, tokens_in=1,
+                               tokens_out=2, latency_s=0.1, cached=False), 1
+
+    monkeypatch.setattr(llm_mod.llm, "_real_chat", fake_real_chat)
+    result = llm_mod.llm.chat([{"role": "user", "content": "hi"}], tag="test")
+    assert result.text == "fresh answer"
+
+
 def test_llm_auth_error_fails_fast_without_retry(monkeypatch):
     import urllib.error
     from app.core import llm as llm_mod

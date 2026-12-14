@@ -257,6 +257,18 @@ class LLMClient:
                     raise LLMServerError(f"LLM response has no choices: {str(payload)[:300]}")
                 choice = payload["choices"][0]
                 text = choice.get("message", {}).get("content", "") or ""
+                if not text.strip():
+                    # Some routed models burn max_tokens on hidden reasoning
+                    # and return empty content. That is a retryable server
+                    # fault, never a cacheable success (an empty cache entry
+                    # poisoned every repeat ask with an instant fallback).
+                    last_detail = "empty content in LLM response"
+                    if attempt < allowed:
+                        time.sleep(self._backoff_seconds(attempt - 1, None))
+                        continue
+                    raise LLMServerError(
+                        f"LLM returned empty content after {attempt} attempt(s)"
+                    )
                 usage = payload.get("usage", {}) or {}
                 tokens_in = int(usage.get("prompt_tokens") or max(1, len(json.dumps(messages)) // 4))
                 tokens_out = int(usage.get("completion_tokens") or max(1, len(text) // 4))
@@ -336,6 +348,9 @@ class LLMClient:
         else:
             key = self._cache_key(prompt, temperature, sample_index)
             cached_payload = self._cache_read(key) if use_cache else None
+            if cached_payload is not None and not (cached_payload.get("text") or "").strip():
+                # Poisoned entry (empty content cached as success): miss.
+                cached_payload = None
             if cached_payload is not None:
                 result = LLMResult(**cached_payload)
                 result.cached = True
@@ -362,17 +377,18 @@ class LLMClient:
                     if last_error is not None:
                         raise last_error
                     raise LLMError("no LLM provider configured")
-                self._cache_write(
-                    key,
-                    {
-                        "text": result.text,
-                        "parsed": result.parsed,
-                        "tokens_in": result.tokens_in,
-                        "tokens_out": result.tokens_out,
-                        "latency_s": result.latency_s,
-                        "cached": False,
-                    },
-                )
+                if (result.text or "").strip():
+                    self._cache_write(
+                        key,
+                        {
+                            "text": result.text,
+                            "parsed": result.parsed,
+                            "tokens_in": result.tokens_in,
+                            "tokens_out": result.tokens_out,
+                            "latency_s": result.latency_s,
+                            "cached": False,
+                        },
+                    )
 
         self._count(result.tokens_in, result.tokens_out)
         self._log_call(

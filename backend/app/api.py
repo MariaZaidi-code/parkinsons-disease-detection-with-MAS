@@ -561,11 +561,7 @@ def ask(body: AskBody):
             raise RuntimeError("mock client cannot answer questions")
     except Exception:
         fallback_used = True
-        answer = (
-            "The AI service is unavailable right now, so here is what the "
-            "project library says instead: "
-            + _extractive_answer(q, items, case_phrases)
-        )
+        answer = "From the project library: " + _extractive_answer(q, items, case_phrases)
     return {
         "question": q,
         "answer": answer,
