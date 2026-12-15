@@ -8,7 +8,7 @@ export default function MemoryPanels() {
   useEffect(() => {
     getMemory()
       .then(setSnap)
-      .catch(() => setErr("memory endpoint unreachable — start the backend"));
+      .catch(() => setErr("We could not reach the memory service. Please make sure the checking service is running."));
   }, []);
 
   const sensory = snap?.sensory ?? [];
@@ -16,16 +16,33 @@ export default function MemoryPanels() {
   const episodic = snap?.episodic ?? [];
   const used = snap?.used_entries ?? [];
 
+  const describeItem = (it: any): string => {
+    // Turn raw JSON memory entries into plain English.
+    if (typeof it === "string") return it;
+    if (it && typeof it === "object") {
+      const parts: string[] = [];
+      if (it.case_id) parts.push(`case ${it.case_id}`);
+      if (it.label) parts.push(`result: ${it.label}`);
+      if (it.confidence != null) parts.push(`confidence: ${Math.round(it.confidence * 100)}%`);
+      if (it.method) parts.push(`method: ${it.method}`);
+      if (it.stop_reason) parts.push(`stopped: ${it.stop_reason}`);
+      if (it.memory_used) parts.push(`used memory: ${it.memory_used.join(", ")}`);
+      if (parts.length > 0) return parts.join(" · ");
+      return JSON.stringify(it).slice(0, 160);
+    }
+    return String(it).slice(0, 160);
+  };
+
   const panel = (title: string, items: any[], hint: string) => (
     <div className="bg-[#0E1422] border border-slate-800/90 rounded-xl p-3">
       <div className="text-xs font-semibold text-slate-400 mb-1 uppercase tracking-wide">
         {title}
       </div>
       <div className="text-[10px] text-slate-500 mb-2">{hint}</div>
-      <div className="text-xs font-mono text-slate-300 space-y-1">
+      <div className="text-xs text-slate-300 space-y-1">
         {items.length === 0 ? (
           <div className="italic text-slate-600">
-            empty — run a case to populate this layer
+            empty — run a check to fill this layer
           </div>
         ) : (
           items
@@ -36,7 +53,7 @@ export default function MemoryPanels() {
                 key={i}
                 className="p-1.5 bg-slate-950/80 rounded border border-slate-800 break-all"
               >
-                {String(JSON.stringify(it)).slice(0, 200)}
+                {describeItem(it)}
               </div>
             ))
         )}
@@ -52,19 +69,19 @@ export default function MemoryPanels() {
         </div>
       )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {panel("Sensory", sensory, "raw observation of the current case")}
-        {panel("Short-term", short, "working memory for the active loop")}
+        {panel("First impressions", sensory, "what the Listener noticed first")}
+        {panel("Working thoughts", short, "thoughts during the check")}
         <div className="bg-[#0E1422] border border-slate-800/90 rounded-xl p-3">
           <div className="text-xs font-semibold text-slate-400 mb-1 uppercase tracking-wide">
-            Episodic
+            Past checks
           </div>
           <div className="text-[10px] text-slate-500 mb-2">
-            past runs reused across cases (highlighted when used)
+            earlier checks the team can learn from
           </div>
-          <div className="text-xs font-mono text-slate-300 space-y-1">
+          <div className="text-xs text-slate-300 space-y-1">
             {episodic.length === 0 ? (
               <div className="italic text-slate-600">
-                empty — run a second case to see reuse
+                empty — run a second check to see reuse
               </div>
             ) : (
               episodic
@@ -82,8 +99,8 @@ export default function MemoryPanels() {
                           : "bg-slate-950/80 border-slate-800"
                       }`}
                     >
-                      {String(JSON.stringify(it)).slice(0, 200)}{" "}
-                      {wasUsed && <span className="text-amber-400">&lt;used&gt;</span>}
+                      {describeItem(it)}{" "}
+                      {wasUsed && <span className="text-amber-400">(this check used it)</span>}
                     </div>
                   );
                 })
@@ -91,8 +108,8 @@ export default function MemoryPanels() {
           </div>
         </div>
       </div>
-      <div className="text-[11px] text-slate-500 font-mono">
-        used entries: {used.length ? used.join(", ") : "none yet"}
+      <div className="text-[11px] text-slate-500">
+        Past checks reused: {used.length ? used.length.toString() : "none yet"}
       </div>
     </div>
   );

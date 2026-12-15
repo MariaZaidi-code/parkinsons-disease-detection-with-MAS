@@ -5,18 +5,26 @@ import type { EvalRow } from "../types";
 
 const COLS = [
   "Method",
-  "Impl.",
   "Accuracy",
   "Bal. Acc.",
   "PD Recall",
   "F1",
   "Consistency",
-  "Time (s)",
-  "Steps",
-  "LLM calls",
-  "Halluc.",
   "Fallback",
 ] as const;
+
+const METHOD_LABELS: Record<string, string> = {
+  io: "Direct answer",
+  zero_shot_cot: "Step-by-step thinking",
+  few_shot: "Learning from examples",
+  few_shot_cot: "Examples + step-by-step",
+  self_consistency: "Many answers, pick the best",
+  ml_only: "Pattern match only",
+  tot: "Explore different possibilities",
+  react: "Think and check",
+  tot_react: "Explore + think and check",
+  react_reflection: "Think, check, and revise",
+};
 
 const tooltipStyle = {
   backgroundColor: "#0E1422",
@@ -41,16 +49,16 @@ export default function PageEvaluation() {
         setMd(d.md ?? "");
         setInterp(d.interpretation ?? "");
         setMeta(d.meta ?? null);
-        if (!d.csv) setError("results/results.csv not found — run: python -m app.eval.run_eval");
+        if (!d.csv) setError("No check results found yet. Run the evaluation to see how each method scored.");
       })
-      .catch(() => setError("Backend unreachable — start uvicorn on :8000"))
+      .catch(() => setError("We could not reach the results service. Please make sure the checking service is running."))
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) {
     return (
-      <div className="py-10 text-center text-sm text-slate-500 font-mono">
-        Loading evaluation…
+      <div className="py-10 text-center text-sm text-slate-500">
+        Loading results…
       </div>
     );
   }
@@ -58,17 +66,13 @@ export default function PageEvaluation() {
   return (
     <div className="space-y-4 max-w-6xl mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-lg font-bold text-white">Method comparison</h2>
-        <div className="flex items-center gap-2 text-[11px] font-mono">
+        <h2 className="text-lg font-bold text-white">How each check method scored</h2>
+        <div className="flex items-center gap-2 text-[11px]">
           {meta && (
             <span className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-              {meta.mode === "real" ? "REAL LLM" : "MOCK LLM"} · {meta.n_cases} cases ×{" "}
-              {meta.repeats} repeats · {meta.subjects ?? "?"} held-out subjects
+              {meta.mode === "real" ? "Live AI" : "Sample answers"} · {meta.n_cases} recordings
             </span>
           )}
-          <span className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-500">
-            results/results.csv
-          </span>
         </div>
       </div>
 
@@ -80,9 +84,7 @@ export default function PageEvaluation() {
 
       {rows.length === 0 && !error && (
         <div className="p-6 rounded-xl border border-dashed border-slate-700 text-sm text-slate-500">
-          No evaluation rows yet — run{" "}
-          <span className="font-mono text-cyan-400">python -m app.eval.run_eval</span> in{" "}
-          <span className="font-mono">backend/</span>.
+          No results yet — run the check evaluation to see how each method scored.
         </div>
       )}
 
@@ -102,17 +104,12 @@ export default function PageEvaluation() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.method} className="border-b border-slate-800/60 hover:bg-slate-900/40">
-                    <td className="px-3 py-2 font-mono text-slate-200 whitespace-nowrap">{r.method}</td>
-                    <td className="px-3 py-2 text-slate-400">{r.implementation ?? "—"}</td>
+                    <td className="px-3 py-2 text-slate-200 whitespace-nowrap">{METHOD_LABELS[r.method] ?? r.method}</td>
                     <td className="px-3 py-2 font-mono text-cyan-300">{r.accuracy}</td>
                     <td className="px-3 py-2 font-mono text-slate-300">{r.balanced_accuracy}</td>
                     <td className="px-3 py-2 font-mono text-slate-300">{r.pd_recall}</td>
                     <td className="px-3 py-2 font-mono text-slate-300">{r.f1}</td>
                     <td className="px-3 py-2 font-mono text-slate-300">{r.consistency}</td>
-                    <td className="px-3 py-2 font-mono text-slate-400">{r.execution_time_s}</td>
-                    <td className="px-3 py-2 font-mono text-slate-400">{r.reasoning_steps}</td>
-                    <td className="px-3 py-2 font-mono text-slate-400">{r.llm_calls}</td>
-                    <td className="px-3 py-2 font-mono text-slate-300">{r.hallucination_rate}</td>
                     <td className="px-3 py-2 font-mono">
                       <span
                         className={
@@ -120,7 +117,7 @@ export default function PageEvaluation() {
                             ? "text-amber-300"
                             : "text-emerald-300"
                         }
-                        title="Share of cases answered by the deterministic fallback instead of the LLM"
+                        title="Share of checks answered by a backup helper instead of the live AI"
                       >
                         {r.fallback_rate ?? "—"}
                       </span>
@@ -135,8 +132,8 @@ export default function PageEvaluation() {
             {(
               [
                 { title: "Accuracy", key: "accuracy", fill: "#22d3ee" },
-                { title: "F1", key: "f1", fill: "#34d399" },
-                { title: "Fallback rate", key: "fallback_rate", fill: "#fbbf24" },
+                { title: "F1 score", key: "f1", fill: "#34d399" },
+                { title: "Backup helper use", key: "fallback_rate", fill: "#fbbf24" },
               ] as const
             ).map((chart) => (
               <div key={chart.key} className="bg-[#0E1422] border border-slate-800/90 rounded-xl p-4">
@@ -158,27 +155,27 @@ export default function PageEvaluation() {
         </>
       )}
 
-      {interp && (
-        <div className="rounded-xl bg-[#0E1422] border border-slate-800/90 p-4">
-          <div className="text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wide">
-            Interpretation (generated with the run)
-          </div>
-          <pre className="text-xs text-slate-300 overflow-auto max-h-80 leading-relaxed whitespace-pre-wrap break-words">
-            {interp}
-          </pre>
-        </div>
-      )}
+          {interp && (
+            <div className="rounded-xl bg-[#0E1422] border border-slate-800/90 p-4">
+              <div className="text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wide">
+                What the results mean
+              </div>
+              <div className="text-xs text-slate-300 overflow-auto max-h-80 leading-relaxed whitespace-pre-wrap break-words">
+                {interp}
+              </div>
+            </div>
+          )}
 
-      {md && (
-        <div className="rounded-xl bg-[#0E1422] border border-slate-800/90 p-4">
-          <div className="text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wide">
-            results.md
-          </div>
-          <pre className="text-xs text-slate-300 overflow-auto max-h-64 leading-relaxed whitespace-pre-wrap break-words">
-            {md}
-          </pre>
-        </div>
-      )}
+          {md && (
+            <div className="rounded-xl bg-[#0E1422] border border-slate-800/90 p-4">
+              <div className="text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wide">
+                Full results notes
+              </div>
+              <div className="text-xs text-slate-300 overflow-auto max-h-64 leading-relaxed whitespace-pre-wrap break-words">
+                {md}
+              </div>
+            </div>
+          )}
     </div>
   );
 }

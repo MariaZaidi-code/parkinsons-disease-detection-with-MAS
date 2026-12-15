@@ -566,9 +566,7 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center p-6 bg-[#090D16] z-10">
           <div className="text-sm font-bold tracking-wide text-white">3D view unavailable</div>
           <p className="text-xs text-slate-400 max-w-sm">
-            WebGL could not start in this browser. Everything else (cases, run,
-            reasoning logs, memory, ask &amp; evaluation) still works — use the
-            tabs above.
+            The animated view could not start in this browser. Everything else still works.
           </p>
         </div>
       )}

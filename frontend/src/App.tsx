@@ -39,85 +39,77 @@ type ViewId = (typeof VIEWS)[number]['id'];
 const INITIAL_AGENTS: AgentInfo[] = [
   {
     id: 'data',
-    botName: 'DATA_BOT',
-    title: 'DATA AGENT',
-    roleSubtitle: 'Loads case features + retrieves RAG evidence',
+    botName: 'LISTENER',
+    title: 'Listener',
+    roleSubtitle: 'Reads the voice recording',
     status: 'IDLE',
     progress: 0,
     colorHex: '#00E5FF',
     accentClass: 'border-cyan-500/50 shadow-cyan-500/10',
-    metricSummary: 'uci_470_pd_speech.csv',
+    metricSummary: 'Voice input',
   },
   {
     id: 'ml',
-    botName: 'ML_BOT',
-    title: 'ML AGENT',
-    roleSubtitle: 'Random-forest probability on cited features',
+    botName: 'PATTERN FINDER',
+    title: 'Pattern Finder',
+    roleSubtitle: 'Compares with known cases',
     status: 'IDLE',
     progress: 0,
     colorHex: '#FF2A85',
     accentClass: 'border-pink-500/50 shadow-pink-500/10',
-    metricSummary: 'subject-grouped model',
+    metricSummary: 'Known voice examples',
   },
   {
     id: 'diagnosis',
-    botName: 'DIAGNOSIS AGENT',
-    title: 'DIAGNOSIS AGENT',
-    roleSubtitle: 'Bounded reasoning loop (ToT) with stop reasons',
+    botName: 'DECISION MAKER',
+    title: 'Decision Maker',
+    roleSubtitle: 'Combines everything into one answer',
     status: 'IDLE',
     progress: 0,
     colorHex: '#8B5CF6',
     accentClass: 'border-violet-500/50 shadow-violet-500/10',
-    metricSummary: 'method: tot',
+    metricSummary: 'Combined check',
   },
   {
     id: 'critic',
-    botName: 'CRITIC AGENT',
-    title: 'CRITIC AGENT',
-    roleSubtitle: 'Evidence + policy audit before any answer ships',
+    botName: 'CHECKER',
+    title: 'Checker',
+    roleSubtitle: 'Double-checks before anything is shared',
     status: 'IDLE',
     progress: 0,
     colorHex: '#F59E0B',
     accentClass: 'border-amber-500/50 shadow-amber-500/10',
-    metricSummary: 'grounding checks',
+    metricSummary: 'Double-check',
   },
   {
     id: 'reporter',
-    botName: 'REPORTER AGENT',
-    title: 'REPORTER AGENT',
-    roleSubtitle: 'Writes the reflection report from logs only',
+    botName: 'WRITER',
+    title: 'Writer',
+    roleSubtitle: 'Writes the report in plain words',
     status: 'IDLE',
     progress: 0,
     colorHex: '#10B981',
     accentClass: 'border-emerald-500/50 shadow-emerald-500/10',
-    metricSummary: 'reports/',
+    metricSummary: 'Report',
   },
 ];
 
 const AGENT_LABELS: Record<AgentId, string> = {
-  data: 'Data Agent',
-  ml: 'ML Agent',
-  diagnosis: 'Diagnosis Agent',
-  critic: 'Critic Agent',
-  reporter: 'Reporter Agent',
+  data: 'Listener',
+  ml: 'Pattern Finder',
+  diagnosis: 'Decision Maker',
+  critic: 'Checker',
+  reporter: 'Writer',
 };
 
 /** Plain-language names shown to non-programmers (display only). */
 const TEAM: { id: AgentId; name: string; what: string; color: string }[] = [
-  { id: 'data', name: 'Listener', what: 'Reads the voice', color: '#00E5FF' },
+  { id: 'data', name: 'Listener', what: 'Reads the voice recording', color: '#00E5FF' },
   { id: 'ml', name: 'Pattern Finder', what: 'Compares with known cases', color: '#FF2A85' },
-  { id: 'diagnosis', name: 'Decision Maker', what: 'Combines everything', color: '#8B5CF6' },
-  { id: 'critic', name: 'Checker', what: 'Double-checks the result', color: '#F59E0B' },
-  { id: 'reporter', name: 'Writer', what: 'Explains in plain words', color: '#10B981' },
+  { id: 'diagnosis', name: 'Decision Maker', what: 'Combines everything into one answer', color: '#8B5CF6' },
+  { id: 'critic', name: 'Checker', what: 'Double-checks before anything is shared', color: '#F59E0B' },
+  { id: 'reporter', name: 'Writer', what: 'Writes the report in plain words', color: '#10B981' },
 ];
-
-const TECHNICAL_NAMES: Record<AgentId, string> = {
-  data: 'Data Agent',
-  ml: 'ML Agent',
-  diagnosis: 'Diagnosis Agent',
-  critic: 'Critic Agent',
-  reporter: 'Reporter Agent',
-};
 
 function plainStatus(s: AgentStatus): string {
   if (s === 'IDLE') return 'Waiting';
@@ -152,6 +144,22 @@ function clockNow(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(
     d.getSeconds(),
   ).padStart(2, '0')}`;
+}
+
+// Translate technical biomarker names into plain words for non-technical readers.
+function plainBiomarkerName(key: string): string {
+  const k = key.toLowerCase();
+  if (k.includes('jitter') || k.includes('ppq') || k.includes('rap')) return 'Voice pitch jitter';
+  if (k.includes('shimmer') || k.includes('apq')) return 'Voice loudness shimmer';
+  if (k.includes('ppe')) return 'Voice signal quality';
+  if (k.includes('hnr')) return 'Voice clarity';
+  if (k.includes('fond') || k.includes('fo(')) return 'Average voice pitch';
+  if (k.includes('fhi')) return 'Highest voice pitch';
+  if (k.includes('flo')) return 'Lowest voice pitch';
+  if (k.includes('mdvp')) return 'Voice measure';
+  if (k.includes('spread') || k.includes('d2') || k.includes('dda')) return 'Voice pattern spread';
+  if (k.includes('rnea') || k.includes('rpde')) return 'Voice rhythm pattern';
+  return key.replace(/[_:]/g, ' ');
 }
 
 function PageHeading({ title, subtitle }: { title: string; subtitle: string }) {
@@ -211,8 +219,8 @@ export function App() {
   const [metrics, setMetrics] = useState<DiagnosticMetrics>({
     patientId: '—',
     riskProbability: null,
-    riskLabel: 'NO RUN YET',
-    riskSubtext: 'Pick a case in the header and press RUN to diagnose it',
+    riskLabel: 'No result yet',
+    riskSubtext: 'Choose a recording and press Start check to see the result.',
     cited: {},
     busMessages: 0,
     accuracyPct: null,
@@ -337,12 +345,17 @@ export function App() {
           setEventTick((t) => t + 1);
           const p = ev.payload;
           const agentId: AgentId = isAgentId(p.agent) ? p.agent : 'diagnosis';
+          // Strip technical tags like [STOP:], [REASON:], [COORD:] from visible text.
+          const raw = String(p.detail ?? '');
+          const clean = raw
+            .replace(/\[[^\]]+\]\s*/g, '')
+            .replace(/^(COMM|COORD|OBSERVE|REASON|LOOP|STOP|ADAPTATION|MEMORY|HALLUC|RAG|VOTE|CRITIC|REVISION):?\s*/i, '');
           const entry: TraceFeedEntry = {
             id: String(p.id ?? `ev-${Date.now()}-${Math.random()}`),
             timestamp: clockNow(),
             agentId,
             agentLabel: AGENT_LABELS[agentId],
-            message: `[${p.tag}] ${p.detail}`,
+            message: clean || p.detail,
           };
           setFeed((prev) =>
             prev.some((f) => f.id === entry.id) ? prev : [entry, ...prev].slice(0, 60),
@@ -412,8 +425,8 @@ export function App() {
               id: `run-${Date.now()}`,
               timestamp: clockNow(),
               agentId: 'diagnosis' as const,
-              agentLabel: 'Multi-Agent Swarm',
-              message: 'Backend unreachable — start the API on :8000 for live runs',
+              agentLabel: 'Checking team',
+              message: 'We could not reach the checking service. Please make sure it is running and try again.',
             },
             ...prev,
           ].slice(0, 60),
@@ -439,8 +452,8 @@ export function App() {
             id: `run-${Date.now()}`,
             timestamp: clockNow(),
             agentId: 'diagnosis' as const,
-            agentLabel: 'Multi-Agent Swarm',
-            message: `Run did not complete: ${exc?.message ?? "unknown error"}`,
+            agentLabel: 'Checking team',
+            message: 'The check did not complete. Please try again.',
           },
           ...prev,
         ].slice(0, 60),
@@ -474,7 +487,7 @@ export function App() {
   };
 
   const selectedCase = caseOptions.find((c) => c.case_id === selectedCaseId);
-  const recordingName = selectedCase?.recording_id ?? selectedCaseId ?? '';
+  const recordingName = selectedCase?.recording_id?.split('::').pop() ?? selectedCaseId ?? '';
 
   // Circular Gauge SVG Math (same gauge as before)
   const radius = 52;
@@ -699,7 +712,7 @@ export function App() {
                   <div>
                     <div className="text-lg font-semibold leading-snug text-white">{resultHeadline}</div>
                     {hasStarted && !running && (
-                      <div className="mt-1 text-sm text-slate-400">Recording {recordingName}</div>
+                      <div className="mt-1 text-sm text-slate-400">Recording checked</div>
                     )}
                   </div>
                 </div>
@@ -726,9 +739,9 @@ export function App() {
                       </span>
                       <div className="text-xs leading-relaxed">
                         {fallbackInfo.provider === "mock"
-                          ? <span className="text-amber-300">Demo mode: sample answers, not a live AI model.</span>
+                          ? <span className="text-amber-300">Sample answer (no live AI model was used).</span>
                           : fallbackInfo.fallback_used
-                            ? <span className="text-cyan-300">Answered by a backup helper.{fallbackInfo.reason ? ` ({fallbackInfo.reason}).` : ""}</span>
+                            ? <span className="text-cyan-300">Answered by a backup helper.</span>
                             : <span className="text-emerald-300">Answered by the live AI model.</span>}
                       </div>
                     </div>
@@ -781,20 +794,20 @@ export function App() {
                   })}
                 </div>
 
-                {/* Experts dropdown: metrics, raw trace, export */}
+                {/* Experts dropdown: how each helper contributed */}
                 <details className="group mt-4 rounded-xl border border-slate-800 bg-[#0B101B]">
                   <summary className="flex h-11 cursor-pointer list-none items-center justify-between px-4 text-sm text-slate-400 transition hover:text-slate-200">
-                    More details for experts
+                    How each helper contributed
                     <span className="text-xs text-slate-500 group-open:hidden">Open</span>
                     <span className="hidden text-xs text-slate-500 group-open:inline">Close</span>
                   </summary>
                   <div className="space-y-4 border-t border-slate-800 p-4">
                     <div className="text-xs text-slate-500">
-                      {TEAM.map((m) => `${m.name} = ${TECHNICAL_NAMES[m.id]}`).join(' · ')}
+                      {TEAM.map((m) => `${m.name} — ${m.what}`).join('  •  ')}
                     </div>
                     <div>
                       <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                        Voice measurements used
+                        Voice measurements that mattered
                       </div>
                       {citedEntries.length === 0 ? (
                         <div className="text-xs text-slate-500">None yet — run a check first.</div>
@@ -802,8 +815,8 @@ export function App() {
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           {citedEntries.map(([k, v]) => (
                             <div key={k} className="rounded-lg border border-slate-800 bg-slate-950 p-2">
-                              <div className="truncate text-[10px] uppercase text-slate-500" title={k}>
-                                {k}
+                              <div className="truncate text-[10px] uppercase text-slate-500" title={plainBiomarkerName(k)}>
+                                {plainBiomarkerName(k)}
                               </div>
                               <div className="mt-0.5 font-mono text-xs font-bold text-cyan-300">{v}</div>
                             </div>
@@ -821,7 +834,7 @@ export function App() {
                       onClick={handleExportEhr}
                       className="h-11 w-full rounded-xl border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-white"
                     >
-                      Export raw data (JSON)
+                      Save run details
                     </button>
                   </div>
                 </details>
@@ -842,8 +855,8 @@ export function App() {
         {view === 'past' && (
           <div className="space-y-6">
             <PageHeading
-              title="Past results"
-              subtitle="Reports written by the Writer in earlier sessions, saved for replay."
+              title="Past checks"
+              subtitle="Reports from earlier checks, saved for replay."
             />
             <ReplayPanel />
           </div>
@@ -864,8 +877,8 @@ export function App() {
         {view === 'performance' && (
           <div className="space-y-6">
             <PageHeading
-              title="Performance report"
-              subtitle="How each reasoning method scored on the test recordings."
+              title="How each check method scored"
+              subtitle="How well each reasoning approach did on test recordings."
             />
             <PageEvaluation />
           </div>
@@ -874,15 +887,15 @@ export function App() {
         {view === 'technical' && (
           <div className="space-y-6">
             <PageHeading
-              title="Technical details"
-              subtitle="Live messages, reasoning steps, requirement checks and memory."
+              title="Behind the scenes"
+              subtitle="How the AI helpers worked together during the last check."
             />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 { k: 'Connection', v: backendOnline === false ? 'Offline' : 'Connected' },
-                { k: 'Answer style', v: mock ? 'Sample (no key)' : 'Live AI' },
-                { k: 'Messages', v: String(metrics.busMessages) },
-                { k: 'View rate', v: `${fps} fps` },
+                { k: 'Answer style', v: mock ? 'Sample answers' : 'Live AI answers' },
+                { k: 'Team messages', v: String(metrics.busMessages) },
+                { k: 'Scene smoothness', v: `${fps} frames/sec` },
               ].map((s) => (
                 <div key={s.k} className="rounded-2xl border border-slate-800 bg-[#0E1422] p-4">
                   <div className="text-xs uppercase tracking-wide text-slate-500">{s.k}</div>
@@ -891,13 +904,13 @@ export function App() {
               ))}
             </div>
 
-            <Card title="Messages between the AI team">
+            <Card title="Team messages">
               <div className="h-[380px]">
                 <MessageLog messages={messages} />
               </div>
             </Card>
 
-            <Card title="Reasoning timeline">
+            <Card title="Step-by-step log">
               <TraceList feed={feed} />
             </Card>
 
@@ -905,7 +918,7 @@ export function App() {
               <RequirementTracker refreshToken={eventTick} />
             </Card>
 
-            <Card title="Memory">
+            <Card title="Case memory">
               <MemoryPanels />
             </Card>
           </div>

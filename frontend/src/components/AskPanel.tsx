@@ -4,11 +4,20 @@ import { askQuestion } from "../api";
 import type { AskResponse } from "../types";
 
 const SUGGESTIONS = [
-  "What is jitter and why does it matter?",
+  "What does jitter mean in a voice recording?",
   "How does the Decision Maker know when to stop?",
   "What does the Checker look at before approving an answer?",
-  "What is the difference between short-term and long-term memory?",
+  "How is short-term memory different from long-term memory?",
 ];
+
+// Translate technical source names into plain words.
+function plainSourceName(key: string): string {
+  const k = key.toLowerCase();
+  if (k.includes('knowledge') || k.includes('voice_biomarkers')) return 'Project notes';
+  if (k.includes('case') || k.includes('subject') || k.includes('recording')) return 'Your recording';
+  if (k.includes('rag') || k.includes('retriev')) return 'Retrieved notes';
+  return key.replace(/[_:]/g, ' ');
+}
 
 type Props = {
   caseId: string | null;
@@ -42,7 +51,7 @@ export default function AskPanel({ caseId, caseRunning, compact = false, onOpenF
       setResp(r);
       setQ("");
     } catch (e: any) {
-      setErr(`Could not get an answer (${e?.message ?? "network error"}). Is the server running?`);
+      setErr("We could not get an answer right now. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -59,7 +68,7 @@ export default function AskPanel({ caseId, caseRunning, compact = false, onOpenF
               : "border border-emerald-500/50 bg-emerald-950 text-emerald-300"
           }`}
         >
-          {resp.fallback_used ? "Offline excerpts" : resp.mode === "mock" ? "Sample answer" : "AI answer"}
+          {resp.fallback_used ? "Backup helper answer" : resp.mode === "mock" ? "Sample answer" : "Live AI answer"}
         </span>
       </div>
       <div className="whitespace-pre-wrap p-4 text-[15px] leading-relaxed text-slate-200">
@@ -68,13 +77,13 @@ export default function AskPanel({ caseId, caseRunning, compact = false, onOpenF
       {resp.sources.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-slate-500">
           <BookOpen className="h-3.5 w-3.5" />
-          Sources:
+          Based on:
           {resp.sources.map((s) => (
             <span
               key={s}
               className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400"
             >
-              {s}
+              {plainSourceName(s)}
             </span>
           ))}
         </div>
@@ -124,7 +133,7 @@ export default function AskPanel({ caseId, caseRunning, compact = false, onOpenF
         {!resp && !err && !busy && (
           <p className="text-sm leading-relaxed text-slate-500">
             Type a question and press Ask. The answer appears right here.
-            {caseId ? " Your selected recording is used as context." : ""}
+            {caseId ? " Your chosen recording is used as context." : ""}
             {caseRunning ? " A check is running right now." : ""}
           </p>
         )}
@@ -144,16 +153,16 @@ export default function AskPanel({ caseId, caseRunning, compact = false, onOpenF
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[15px] leading-relaxed text-slate-400">
-          Answers come from the project&apos;s own notes about voice signs, plus your selected
-          recording when one is chosen.
+          Answers come from the project&apos;s own notes about voice signs, plus your chosen
+          recording when one is selected.
         </p>
         <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-300">
           {caseId ? (
             <>
-              using recording: <span className="text-violet-300">{caseId}</span>
+              about recording: <span className="text-violet-300">{caseId.split('::').pop() ?? caseId}</span>
             </>
           ) : (
-            <>no recording selected</>
+            <>no recording chosen</>
           )}
         </span>
       </div>
