@@ -58,7 +58,7 @@ export default function PageEvaluation() {
   return (
     <div className="space-y-4 max-w-6xl mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-lg font-bold text-white">Evaluation Reports</h2>
+        <h2 className="text-lg font-bold text-white">Method comparison</h2>
         <div className="flex items-center gap-2 text-[11px] font-mono">
           {meta && (
             <span className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Play, Pause, FastForward, RotateCcw, Maximize2, Compass, Volume2, VolumeX } from 'lucide-react';
 import { AgentId, AgentInfo, CameraPreset } from '../types';
 
 interface AgentSimulation3DProps {
@@ -11,16 +10,44 @@ interface AgentSimulation3DProps {
   isPlaying: boolean;
   speed: number;
   cameraPreset: CameraPreset;
-  hasStarted: boolean;
-  isMuted: boolean;
   onSelectAgent: (id: AgentId | null) => void;
-  onTogglePlay: () => void;
-  onStartSimulation: () => void;
-  onChangeSpeed: (speed: number) => void;
   onChangePreset: (preset: CameraPreset) => void;
-  onToggleMute: () => void;
   onFps?: (fps: number) => void;
 }
+
+/** Plain-language display names (the backend ids stay untouched). */
+const PLAIN_NAME: Record<AgentId, string> = {
+  data: 'Listener',
+  ml: 'Pattern Finder',
+  diagnosis: 'Decision Maker',
+  critic: 'Checker',
+  reporter: 'Writer',
+};
+
+const PLAIN_STATUS: Record<string, string> = {
+  IDLE: 'Waiting',
+  ACTIVE: 'Working',
+  PROCESSING: 'Working',
+  REASONING: 'Working',
+  AUDITING: 'Working',
+  READY: 'Done',
+};
+
+/** One plain sentence per agent, shown at the bottom of the scene. */
+const SCENE_STATUS: Record<AgentId, string> = {
+  data: 'Listening to the voice…',
+  ml: 'Comparing with known cases…',
+  diagnosis: 'Putting it all together…',
+  critic: 'Checking the result…',
+  reporter: 'Writing it up in plain words…',
+};
+
+const CAMERA_OPTIONS: { id: CameraPreset; label: string }[] = [
+  { id: 'isometric', label: 'Overview' },
+  { id: 'topdown', label: 'Top-down' },
+  { id: 'focus', label: 'Agent focus' },
+  { id: 'trace', label: 'Trace view' },
+];
 
 const AGENT_POSITIONS: Record<AgentId, THREE.Vector3> = {
   data: new THREE.Vector3(-4.2, 0, 2.8),
@@ -46,14 +73,8 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
   isPlaying,
   speed,
   cameraPreset,
-  hasStarted,
-  isMuted,
   onSelectAgent,
-  onTogglePlay,
-  onStartSimulation,
-  onChangeSpeed,
   onChangePreset,
-  onToggleMute,
   onFps,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -570,139 +591,41 @@ export const AgentSimulation3D: React.FC<AgentSimulation3DProps> = ({
             }`}
           >
             <div className="text-[10px] font-bold tracking-wider text-slate-100">
-              {agent.botName}
+              {PLAIN_NAME[agent.id]}
             </div>
             <div
               className="text-[9px] font-mono uppercase tracking-widest"
               style={{ color: agent.colorHex }}
             >
-              // {agent.status}
+              {PLAIN_STATUS[agent.status] ?? agent.status}
             </div>
           </div>
         );
       })}
 
-      {/* Interactive "Click to Run Simulation" Prompt Overlay */}
-      {!hasStarted && (
-        <div
-          onClick={onStartSimulation}
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-pointer group z-20"
+      {/* Camera view dropdown (the only control on the scene) */}
+      <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-950/90 px-2.5 py-1.5 backdrop-blur-md">
+        <label htmlFor="camera-view" className="text-[11px] text-slate-400">
+          View
+        </label>
+        <select
+          id="camera-view"
+          value={cameraPreset}
+          onChange={(e) => onChangePreset(e.target.value as CameraPreset)}
+          className="cursor-pointer bg-transparent text-xs text-slate-200 outline-none"
         >
-          <svg
-            className="w-8 h-8 text-cyan-300 mb-1 animate-bounce"
-            viewBox="0 0 36 36"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-          >
-            <path d="M18 30 C16 20, 20 14, 24 6 M24 6 L17 9 M24 6 L27 13" strokeLinecap="round" />
-          </svg>
-          <div className="px-4 py-2 rounded-lg bg-slate-950/85 border border-cyan-400/50 shadow-[0_0_25px_rgba(0,229,255,0.25)] group-hover:border-cyan-300 transition text-center">
-            <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-white">
-              <Play className="w-3.5 h-3.5 text-cyan-400 fill-cyan-400" />
-              CLICK TO RUN SIMULATION
-            </div>
-            <div className="text-[10px] font-mono text-cyan-300/80 tracking-wider mt-0.5">
-              // INTERACTION MODE ACTIVE
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Simulation Controls & Camera Presets Bar */}
-      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950/90 border border-slate-800/90 backdrop-blur-md z-20">
-        {/* Playback & Speed */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onTogglePlay}
-            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 transition"
-            title={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            onClick={onStartSimulation}
-            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
-            title="Restart Episode"
-          >
-            <FastForward className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="flex items-center gap-1 ml-2 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
-            {[1, 2, 4].map((s) => (
-              <button
-                key={s}
-                onClick={() => onChangeSpeed(s)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
-                  speed === s
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {s}x
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Camera View Modes */}
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              { id: 'isometric', label: 'Isometric View' },
-              { id: 'topdown', label: 'Top-Down 2D' },
-              { id: 'focus', label: 'Agent Focus' },
-              { id: 'trace', label: 'Trace View' },
-            ] as { id: CameraPreset; label: string }[]
-          ).map((mode) => (
-            <button
-              key={mode.id}
-              onClick={() => onChangePreset(mode.id)}
-              className={`px-2.5 py-1 rounded text-[11px] font-medium transition ${
-                cameraPreset === mode.id
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 shadow-[0_0_10px_rgba(0,229,255,0.2)]'
-                  : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
-              }`}
-            >
+          {CAMERA_OPTIONS.map((mode) => (
+            <option key={mode.id} value={mode.id} className="bg-slate-900">
               {mode.label}
-            </button>
+            </option>
           ))}
-        </div>
+        </select>
+      </div>
 
-        {/* Utility Icons */}
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={onToggleMute}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
-            title="Toggle Audio Feedback"
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            onClick={() => {
-              onSelectAgent(null);
-              onChangePreset('isometric');
-            }}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
-            title="Reset Camera"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => onChangePreset('topdown')}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
-            title="Compass / Top View"
-          >
-            <Compass className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => onChangePreset('isometric')}
-            className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-300 transition"
-            title="Fit Workspace"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+      {/* Plain-language live status */}
+      <div className="absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-xs text-slate-300 backdrop-blur-md">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+        {SCENE_STATUS[activeAgentId ?? 'diagnosis']}
       </div>
     </div>
   );

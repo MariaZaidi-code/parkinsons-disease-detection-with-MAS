@@ -105,8 +105,9 @@ parenthesized form while adding the `grounded_citations` import.
   a grounded deterministic answer when the LLM is unreachable
 - Frontend: `npm run build` green (tsc + vite, chunk-split output)
 - Playwright UI smoke (`channel=chrome`): 0 console errors, 0 failures —
-  run pipeline, all 6 tabs, Ask answers with real RAG sources, camera
-  controls after agent selection; 9 screenshots in `docs/screenshots/`
+  run pipeline, all 5 Page views (Overview / Past results / Ask a question /
+  Performance report / Technical details), Ask answers via RAG fallback, scene
+  camera preset dropdown; screenshots in `docs/screenshots/`
 
 ## 5. Remaining before final review
 

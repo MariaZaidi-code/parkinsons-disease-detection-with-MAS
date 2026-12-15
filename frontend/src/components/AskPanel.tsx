@@ -1,18 +1,25 @@
 import { useState, useRef, useEffect } from "react";
-import { Send, Sparkles, AlertTriangle, BookOpen } from "lucide-react";
+import { Send, AlertTriangle, BookOpen } from "lucide-react";
 import { askQuestion } from "../api";
 import type { AskResponse } from "../types";
 
 const SUGGESTIONS = [
   "What is jitter and why does it matter?",
-  "How does the Tree-of-Thought loop decide when to stop?",
-  "What does the critic check before approving an answer?",
-  "What is the difference between episodic and short-term memory?",
+  "How does the Decision Maker know when to stop?",
+  "What does the Checker look at before approving an answer?",
+  "What is the difference between short-term and long-term memory?",
 ];
 
-type Props = { caseId: string | null; caseRunning: boolean };
+type Props = {
+  caseId: string | null;
+  caseRunning: boolean;
+  /** Compact = the quick question box on the Overview page. */
+  compact?: boolean;
+  /** Switch to the full "Ask a question" page (Overview link). */
+  onOpenFull?: () => void;
+};
 
-export default function AskPanel({ caseId, caseRunning }: Props) {
+export default function AskPanel({ caseId, caseRunning, compact = false, onOpenFull }: Props) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [resp, setResp] = useState<AskResponse | null>(null);
@@ -23,6 +30,7 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
     answerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [resp, err]);
 
+  // Shared by the Overview quick box and the full page — one implementation.
   const ask = async (question: string) => {
     const trimmed = question.trim();
     if (!trimmed || busy) return;
@@ -34,62 +42,123 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
       setResp(r);
       setQ("");
     } catch (e: any) {
-      setErr(`Ask failed (${e?.message ?? "network error"}). Is the backend running on :8000?`);
+      setErr(`Could not get an answer (${e?.message ?? "network error"}). Is the server running?`);
     } finally {
       setBusy(false);
     }
   };
 
+  const answerBlock = resp && (
+    <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0B101B]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
+        <span className="text-sm font-semibold text-slate-200">Answer</span>
+        <span
+          className={`rounded px-2 py-0.5 text-[10px] font-mono ${
+            resp.fallback_used
+              ? "border border-amber-500/50 bg-amber-950 text-amber-300"
+              : "border border-emerald-500/50 bg-emerald-950 text-emerald-300"
+          }`}
+        >
+          {resp.fallback_used ? "Offline excerpts" : resp.mode === "mock" ? "Sample answer" : "AI answer"}
+        </span>
+      </div>
+      <div className="whitespace-pre-wrap p-4 text-[15px] leading-relaxed text-slate-200">
+        {resp.answer}
+      </div>
+      {resp.sources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-slate-500">
+          <BookOpen className="h-3.5 w-3.5" />
+          Sources:
+          {resp.sources.map((s) => (
+            <span
+              key={s}
+              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400"
+            >
+              {s}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const askForm = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        ask(q);
+      }}
+      className="flex gap-2"
+    >
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Ask anything about voice signs, the AI team or your result…"
+        className="h-11 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 text-[15px] text-slate-100 outline-none placeholder:text-slate-500 focus:border-cyan-400/60"
+        disabled={busy}
+      />
+      <button
+        type="submit"
+        disabled={busy || !q.trim()}
+        className="flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 px-5 text-sm font-bold tracking-wide text-white disabled:opacity-40"
+      >
+        {busy ? "…" : <Send className="h-4 w-4" />}
+        {busy ? "Asking" : "Ask"}
+      </button>
+    </form>
+  );
+
+  const errorBlock = err && (
+    <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      {err}
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <div className="space-y-4">
+        {askForm}
+        {errorBlock}
+        <div ref={answerRef}>{answerBlock}</div>
+        {!resp && !err && !busy && (
+          <p className="text-sm leading-relaxed text-slate-500">
+            Type a question and press Ask. The answer appears right here.
+            {caseId ? " Your selected recording is used as context." : ""}
+            {caseRunning ? " A check is running right now." : ""}
+          </p>
+        )}
+        {resp && onOpenFull && (
+          <button
+            onClick={onOpenFull}
+            className="text-sm text-cyan-300 underline underline-offset-4 hover:text-cyan-200"
+          >
+            Open full Ask page
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-cyan-400" />
-          Ask &amp; Explain
-        </h2>
-        <span className="text-[11px] font-mono px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[15px] leading-relaxed text-slate-400">
+          Answers come from the project&apos;s own notes about voice signs, plus your selected
+          recording when one is chosen.
+        </p>
+        <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-300">
           {caseId ? (
             <>
-              context: <span className="text-violet-300">{caseId}</span>
+              using recording: <span className="text-violet-300">{caseId}</span>
             </>
           ) : (
-            <>context: knowledge base only (no case selected)</>
+            <>no recording selected</>
           )}
         </span>
       </div>
 
-      <p className="text-xs text-slate-400 leading-relaxed">
-        Answers are grounded by retrieval over{" "}
-        <span className="font-mono text-slate-300">knowledge/voice_biomarkers.md</span>{" "}
-        and the training-subject summaries (RAG). In live mode Gemini writes the
-        answer; if the endpoint is unreachable the retrieved excerpts are shown
-        verbatim and the answer is flagged <b>fallback</b>. Teaching prototype —
-        not a medical device.
-      </p>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(q);
-        }}
-        className="flex gap-2"
-      >
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Ask anything about voice biomarkers, the pipeline, or this case…"
-          className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-cyan-400/60"
-          disabled={busy}
-        />
-        <button
-          type="submit"
-          disabled={busy || !q.trim()}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold tracking-wider bg-gradient-to-r from-cyan-500 to-violet-600 text-white disabled:opacity-40 flex items-center gap-2"
-        >
-          {busy ? "…" : <Send className="w-3.5 h-3.5" />}
-          {busy ? "ASKING" : "ASK"}
-        </button>
-      </form>
+      {askForm}
 
       <div className="flex flex-wrap gap-2">
         {SUGGESTIONS.map((s) => (
@@ -97,63 +166,20 @@ export default function AskPanel({ caseId, caseRunning }: Props) {
             key={s}
             onClick={() => ask(s)}
             disabled={busy}
-            className="px-2.5 py-1 rounded-full text-[11px] text-slate-300 bg-slate-900 border border-slate-700 hover:border-cyan-400/50 hover:text-white transition disabled:opacity-40"
+            className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/50 hover:text-white disabled:opacity-40"
           >
             {s}
           </button>
         ))}
       </div>
 
-      {err && (
-        <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          {err}
-        </div>
-      )}
+      {errorBlock}
 
       <div ref={answerRef}>
-        {resp && (
-          <div className="rounded-xl bg-[#0E1422] border border-slate-800 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                Answer
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300">
-                  {resp.mode === "mock" ? "LLM: MOCK" : `LLM: ${resp.mode}`}
-                </span>
-                {resp.fallback_used ? (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300">
-                    FALLBACK (endpoint down — raw excerpts)
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300">
-                    LLM ANSWER
-                  </span>
-                )}
-              </span>
-            </div>
-            <div className="p-4 text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
-              {resp.answer}
-            </div>
-            <div className="px-4 pb-3 flex items-start gap-2 flex-wrap">
-              <BookOpen className="w-3.5 h-3.5 text-slate-500 mt-0.5" />
-              {resp.sources.map((s) => (
-                <span
-                  key={s}
-                  className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-400"
-                >
-                  {s}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
+        {answerBlock}
         {!resp && !err && !busy && (
-          <div className="p-4 rounded-xl border border-dashed border-slate-700 text-xs text-slate-500">
-            No answer yet — ask a question above. The case you selected in the
-            header is passed as context automatically
-            {caseRunning ? " (a run is in progress)" : ""}.
+          <div className="rounded-xl border border-dashed border-slate-700 p-4 text-sm text-slate-500">
+            No answer yet — ask a question above.
           </div>
         )}
       </div>

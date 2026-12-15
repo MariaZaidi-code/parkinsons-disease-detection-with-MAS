@@ -1,23 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
-import {
-  Activity,
-  Cpu,
-  GitBranch,
-  ShieldCheck,
-  FileText,
-  CheckCircle2,
-  Download,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { Activity, Download } from 'lucide-react';
 import {
   AgentId,
   AgentInfo,
+  AgentStatus,
   CameraPreset,
   CaseItem,
   DiagnosticMetrics,
   MessageItem,
-  RequirementItem,
   TraceFeedEntry,
 } from './types';
 import { AgentSimulation3D } from './components/AgentSimulation3D';
@@ -25,7 +15,6 @@ import {
   triggerBackendRun,
   getCases,
   getHealth,
-  getTracker,
   getResults,
   connectSSE,
 } from './api';
@@ -36,15 +25,14 @@ import AskPanel from './components/AskPanel';
 import ReplayPanel from './components/ReplayPanel';
 import PageEvaluation from './pages/Evaluation';
 
-const TABS = [
-  'Simulation Map',
-  'Multi-Agent Bus',
-  'Reasoning Logs',
-  'Memory & Replay',
-  'Ask & Explain',
-  'Evaluation Reports',
+const VIEWS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'past', label: 'Past results' },
+  { id: 'ask', label: 'Ask a question' },
+  { id: 'performance', label: 'Performance report' },
+  { id: 'technical', label: 'Technical details' },
 ] as const;
-type Tab = (typeof TABS)[number];
+type ViewId = (typeof VIEWS)[number]['id'];
 
 const INITIAL_AGENTS: AgentInfo[] = [
   {
@@ -112,16 +100,46 @@ const AGENT_LABELS: Record<AgentId, string> = {
   reporter: 'Reporter Agent',
 };
 
-const INITIAL_FEED: TraceFeedEntry[] = [];
+/** Plain-language names shown to non-programmers (display only). */
+const TEAM: { id: AgentId; name: string; what: string; color: string }[] = [
+  { id: 'data', name: 'Listener', what: 'Reads the voice', color: '#00E5FF' },
+  { id: 'ml', name: 'Pattern Finder', what: 'Compares with known cases', color: '#FF2A85' },
+  { id: 'diagnosis', name: 'Decision Maker', what: 'Combines everything', color: '#8B5CF6' },
+  { id: 'critic', name: 'Checker', what: 'Double-checks the result', color: '#F59E0B' },
+  { id: 'reporter', name: 'Writer', what: 'Explains in plain words', color: '#10B981' },
+];
 
-const DEFAULT_REPORT = `# No report yet
+const TECHNICAL_NAMES: Record<AgentId, string> = {
+  data: 'Data Agent',
+  ml: 'ML Agent',
+  diagnosis: 'Diagnosis Agent',
+  critic: 'Critic Agent',
+  reporter: 'Reporter Agent',
+};
 
-- Pick a case in the header and press **RUN** (or click the 3D prompt).
-- The report is then generated from that run: prediction, cited biomarkers,
-  critic verdict, stop reason and memory entries — every claim carries its
-  log id.
+function plainStatus(s: AgentStatus): string {
+  if (s === 'IDLE') return 'Waiting';
+  if (s === 'READY') return 'Done';
+  return 'Working';
+}
 
-> Decision-support prototype, NOT a medical device.`;
+const DEFAULT_REPORT = `# Voice check report
+
+No check has been run yet.
+
+- Choose a recording above and press **Start check**.
+- After the check the written report appears here, ready to download.
+
+> Research prototype for decision support. Not a medical device.
+`;
+
+const TRACE_BORDER: Record<AgentId, string> = {
+  data: 'border-l-cyan-400',
+  ml: 'border-l-pink-500',
+  diagnosis: 'border-l-violet-500',
+  critic: 'border-l-amber-400',
+  reporter: 'border-l-emerald-400',
+};
 
 function isAgentId(v: unknown): v is AgentId {
   return v === 'data' || v === 'ml' || v === 'diagnosis' || v === 'critic' || v === 'reporter';
@@ -134,12 +152,56 @@ function clockNow(): string {
   ).padStart(2, '0')}`;
 }
 
+function PageHeading({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <div>
+      <h1 className="text-[32px] font-bold leading-tight text-white">{title}</h1>
+      <p className="mt-1.5 text-[15px] text-slate-400">{subtitle}</p>
+    </div>
+  );
+}
+
+function Card({ title, children, className = '' }: { title?: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-2xl border border-slate-800 bg-[#0E1422] p-6 ${className}`}>
+      {title && <h2 className="mb-4 text-lg font-semibold text-white">{title}</h2>}
+      {children}
+    </section>
+  );
+}
+
+function TraceList({ feed, limit }: { feed: TraceFeedEntry[]; limit?: number }) {
+  const items = limit ? feed.slice(0, limit) : feed;
+  if (items.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-700 p-4 text-sm text-slate-500">
+        Nothing recorded yet. Press Start check and every step appears here.
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {items.map((item) => (
+        <div
+          key={item.id}
+          className={`rounded-lg border border-slate-800/80 border-l-2 bg-slate-950/90 p-2.5 ${TRACE_BORDER[item.agentId]}`}
+        >
+          <div className="mb-0.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
+            <span className="font-semibold text-slate-200">{item.agentLabel}</span>
+            <span>[{item.timestamp}]</span>
+          </div>
+          <p className="text-xs leading-snug text-slate-300">{item.message}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('Simulation Map');
+  const [view, setView] = useState<ViewId>('overview');
   const [agents, setAgents] = useState<AgentInfo[]>(INITIAL_AGENTS);
-  const [feed, setFeed] = useState<TraceFeedEntry[]>(INITIAL_FEED);
+  const [feed, setFeed] = useState<TraceFeedEntry[]>([]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
-  const [requirements, setRequirements] = useState<RequirementItem[]>([]);
   const [eventTick, setEventTick] = useState(0);
   const [mock, setMock] = useState(false);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
@@ -156,21 +218,15 @@ export function App() {
 
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId | null>(null);
   const [activeAgentId, setActiveAgentId] = useState<AgentId | null>('diagnosis');
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [hasStarted, setHasStarted] = useState<boolean>(false);
-  const [speed, setSpeed] = useState<number>(1);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
-  const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [reportText, setReportText] = useState<string>(DEFAULT_REPORT);
   const [running, setRunning] = useState(false);
   const [caseOptions, setCaseOptions] = useState<CaseItem[]>([]);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const feedRef = useRef<TraceFeedEntry[]>(feed);
-  feedRef.current = feed;
   const seenMsgIds = useRef<Set<string>>(new Set());
 
-  // Case list for the header selector (GET /api/cases)
+  // Case list for the Recording dropdown (GET /api/cases)
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -192,7 +248,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Backend health + real evaluation accuracy for the header pill
+  // Backend health + real evaluation accuracy for the technical view
   useEffect(() => {
     (async () => {
       try {
@@ -211,32 +267,10 @@ export function App() {
           setMetrics((m) => ({ ...m, accuracyPct: Math.round(ml.accuracy * 1000) / 10 }));
         }
       } catch {
-        /* backend offline — pill stays "—" */
+        /* backend offline */
       }
     })();
   }, []);
-
-  // Requirement strip from the real /api/tracker (driven by logs/events.jsonl)
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const t = await getTracker();
-        if (cancelled) return;
-        const items: RequirementItem[] = (t.items ?? []).map((it: any, i: number) => ({
-          id: `req-${i}`,
-          label: it.item,
-          passed: it.status === 'done',
-        }));
-        setRequirements(items.slice(0, 5));
-      } catch {
-        /* offline — strip stays empty */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [eventTick]);
 
   // SSE: bus messages + live reasoning feed + agent activity
   useEffect(() => {
@@ -278,9 +312,7 @@ export function App() {
             message: `[${p.tag}] ${p.detail}`,
           };
           setFeed((prev) =>
-            prev.some((f) => f.id === entry.id)
-              ? prev
-              : [entry, ...prev].slice(0, 60),
+            prev.some((f) => f.id === entry.id) ? prev : [entry, ...prev].slice(0, 60),
           );
           setAgents((prev) =>
             prev.map((a) =>
@@ -301,22 +333,22 @@ export function App() {
     return () => es.close();
   }, []);
 
-  // Cycle active agent highlight while the diorama is playing
+  // Cycle the highlighted agent while the diorama is animating
   useEffect(() => {
-    if (!isPlaying) return;
     const order: AgentId[] = ['data', 'ml', 'diagnosis', 'critic', 'reporter'];
     let idx = 0;
     const interval = setInterval(() => {
       idx = (idx + 1) % order.length;
       setActiveAgentId(order[idx] ?? 'diagnosis');
-    }, Math.max(900, 2600 / speed));
+    }, 2600);
     return () => clearInterval(interval);
-  }, [isPlaying, speed]);
+  }, []);
 
   const handleStartSimulation = async () => {
+    if (running || !selectedCaseId) return;
     setHasStarted(true);
-    setIsPlaying(true);
     setRunning(true);
+    setReportText(DEFAULT_REPORT);
     try {
       const live = await triggerBackendRun('tot', selectedCaseId);
       if (live) {
@@ -325,31 +357,37 @@ export function App() {
         setReportText(live.reportMarkdown);
         setAgents((prev) => prev.map((a) => ({ ...a, progress: 100, status: 'READY' as const })));
       } else {
-        setFeed((prev) => [
-          {
-            id: `run-${Date.now()}`,
-            timestamp: clockNow(),
-            agentId: 'diagnosis' as const,
-            agentLabel: 'Multi-Agent Swarm',
-            message:
-              'Backend unreachable — interactive demo episode (start the API on :8000 for live runs)',
-          },
-          ...prev,
-        ].slice(0, 60));
+        setFeed((prev) =>
+          [
+            {
+              id: `run-${Date.now()}`,
+              timestamp: clockNow(),
+              agentId: 'diagnosis' as const,
+              agentLabel: 'Multi-Agent Swarm',
+              message: 'Backend unreachable — start the API on :8000 for live runs',
+            },
+            ...prev,
+          ].slice(0, 60),
+        );
       }
     } finally {
       setRunning(false);
     }
   };
 
+  const handleDownloadReport = () => {
+    const blob = new Blob([reportText], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeId = metrics.patientId.replace(/[^\w.-]+/g, '_');
+    a.href = url;
+    a.download = `${safeId}_voice_check_report.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportEhr = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      metrics,
-      agents,
-      traces: feed,
-      requirements,
-    };
+    const payload = { exportedAt: new Date().toISOString(), metrics, agents, traces: feed };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -360,568 +398,401 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
-  const renderAgentIcon = (id: AgentId, color: string) => {
-    const props = { className: 'w-4 h-4', style: { color } };
-    switch (id) {
-      case 'data':
-        return <Activity {...props} />;
-      case 'ml':
-        return <Cpu {...props} />;
-      case 'diagnosis':
-        return <GitBranch {...props} />;
-      case 'critic':
-        return <ShieldCheck {...props} />;
-      case 'reporter':
-        return <FileText {...props} />;
-    }
-  };
+  const selectedCase = caseOptions.find((c) => c.case_id === selectedCaseId);
+  const recordingName = selectedCase?.recording_id ?? selectedCaseId ?? '';
 
-  const traceBorderColor: Record<AgentId, string> = {
-    data: 'border-l-cyan-400',
-    ml: 'border-l-pink-500',
-    diagnosis: 'border-l-violet-500',
-    critic: 'border-l-amber-400',
-    reporter: 'border-l-emerald-400',
-  };
-
-  // Circular Gauge SVG Math
+  // Circular Gauge SVG Math (same gauge as before)
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   const arcFraction = 0.75; // 270 degree gauge
   const strokeDasharray = `${circumference * arcFraction} ${circumference}`;
-  const filledLength =
-    circumference * arcFraction * ((metrics.riskProbability ?? 0) / 100);
+  const risk = metrics.riskProbability;
+  const filledLength = circumference * arcFraction * ((risk ?? 0) / 100);
+  const riskWord = risk == null ? null : risk < 34 ? 'Low' : risk < 67 ? 'Moderate' : 'High';
   const citedEntries = Object.entries(metrics.cited).slice(0, 6);
-  const activeAgents = agents.filter((a) => a.status !== 'IDLE').length;
 
-  const visibleFeed = selectedAgentId
-    ? feed.filter((f) => f.agentId === selectedAgentId)
-    : feed;
+  const resultHeadline =
+    running
+      ? 'Checking the recording…'
+      : riskWord == null
+        ? 'No result yet'
+        : riskWord === 'High'
+          ? "Possible Parkinson's signs"
+          : riskWord === 'Moderate'
+            ? 'Some unclear signs'
+            : 'No strong signs';
+
+  const resultSentences: string[] = running
+    ? [`Checking recording ${recordingName}…`, 'Your AI team is working through it now.']
+    : riskWord == null
+      ? ['Choose a recording above and press Start check.', 'The result will appear here in plain words.']
+      : [
+          `We listened to recording ${recordingName} with five AI helpers.`,
+          riskWord === 'High'
+            ? "The voice pattern looks a lot like the Parkinson's examples the system learned from."
+            : riskWord === 'Moderate'
+              ? "The voice pattern is mixed: some parts look like Parkinson's examples, some look healthy."
+              : 'The voice pattern looks closer to the healthy examples the system learned from.',
+          'The Checker double-checked the answer. This is a research prototype, not a diagnosis.',
+        ];
 
   return (
-    <div className="min-h-screen h-screen flex flex-col bg-[#080C14] text-slate-100 font-sans overflow-hidden select-none">
-      {/* TOP HEADER BAR */}
-      <header className="h-14 px-4 border-b border-slate-800/90 bg-[#0B101B] flex items-center justify-between gap-4 shrink-0">
-        {/* Brand Title */}
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500/20 to-violet-600/30 border border-cyan-400/40 flex items-center justify-center shadow-[0_0_15px_rgba(0,229,255,0.2)]">
-            <Activity className="w-4 h-4 text-cyan-300" />
+    <div className="flex min-h-screen flex-col bg-[#080C14] font-sans text-slate-100">
+      {/* HEADER */}
+      <header className="border-b border-slate-800/90 bg-[#0B101B]">
+        <div className="mx-auto flex h-16 max-w-[1240px] items-center justify-between gap-4 px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-400/40 bg-gradient-to-br from-cyan-500/20 to-violet-600/30 shadow-[0_0_15px_rgba(0,229,255,0.2)]">
+              <Activity className="h-4 w-4 text-cyan-300" />
+            </div>
+            <div className="text-base font-bold tracking-wide text-white">Parkinson&apos;s MAS</div>
           </div>
-          <div>
-            <div className="text-sm font-bold tracking-wide text-white flex items-center gap-2">
-              PARKINSON&apos;S MAS <span className="text-cyan-400">//</span>
-              <span className="text-slate-300 font-normal text-xs hidden sm:inline">
-                Multi-Agent Voice Biomarker Simulation
-              </span>
-            </div>
-          </div>
-
-          <div className="hidden lg:flex items-center gap-2 ml-3 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                backendOnline === false
-                  ? 'bg-rose-400'
-                  : activeAgents > 0
-                    ? 'bg-emerald-400 animate-pulse'
-                    : 'bg-slate-500'
-              }`}
-            />
-            {backendOnline === false
-              ? 'BACKEND OFFLINE'
-              : activeAgents > 0
-                ? `RUNNING // ${activeAgents} ACTIVE AGENTS`
-                : 'IDLE // PICK A CASE & RUN'}
-          </div>
-          {backendOnline === false ? (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-rose-950/60 border border-rose-500/40 text-[10px] font-mono text-rose-300">
-              API OFFLINE
-            </div>
-          ) : mock ? (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-amber-950/60 border border-amber-500/40 text-[10px] font-mono text-amber-300">
-              LLM: MOCK (no API key)
-            </div>
-          ) : (
-            <div className="hidden md:flex items-center px-2 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
-              LLM: GEMINI LIVE
-            </div>
-          )}
-        </div>
-
-        {/* Center Navigation Tabs */}
-        <nav className="hidden xl:flex items-center gap-5 h-full">
-          {TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`h-full flex items-center text-xs font-medium border-b-2 transition ${
-                activeTab === tab
-                  ? 'border-cyan-400 text-cyan-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
-        </nav>
-
-        {/* Right Telemetry Status Pills */}
-        <div className="flex items-center gap-2 text-[11px] font-mono">
-          <span className="hidden md:inline-block px-2 py-1 rounded bg-slate-900 border border-slate-800 text-cyan-300">
-            WebGL: {fps} FPS
-          </span>
-          <span className="hidden lg:inline-block px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
-            Bus: {metrics.busMessages} msgs
-          </span>
-          <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-emerald-300">
-            Acc: {metrics.accuracyPct != null ? `${metrics.accuracyPct}%` : '—'}
-          </span>
-          {caseOptions.length > 0 ? (
-            <label className="flex items-center gap-1.5 px-2 py-1 rounded bg-violet-950/60 border border-violet-500/40 text-[11px] font-mono text-violet-300">
-              <span className="text-violet-400/80">CASE</span>
+          <div className="flex items-center gap-4">
+            <span className="hidden items-center gap-2 text-sm text-slate-400 sm:flex">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  backendOnline === false ? 'bg-rose-400' : 'bg-emerald-400'
+                }`}
+              />
+              {backendOnline === false ? 'Offline' : 'Connected'}
+            </span>
+            <label className="flex items-center gap-2 text-sm text-slate-400">
+              Page
               <select
-                value={selectedCaseId ?? ''}
-                onChange={(e) => setSelectedCaseId(e.target.value || null)}
-                className="bg-transparent text-violet-200 outline-none cursor-pointer max-w-[11rem] truncate"
-                title="Select the case the pipeline will diagnose (gold label hidden until after the run)"
+                value={view}
+                onChange={(e) => setView(e.target.value as ViewId)}
+                className="h-11 min-w-[180px] cursor-pointer rounded-xl border border-slate-700 bg-[#0E1422] px-3 text-sm text-slate-100 outline-none focus:border-cyan-400/60"
               >
-                {caseOptions.map((c) => (
-                  <option key={c.case_id} value={c.case_id} className="bg-slate-900 text-slate-200">
-                    {c.case_id}
+                {VIEWS.map((v) => (
+                  <option key={v.id} value={v.id} className="bg-slate-900">
+                    {v.label}
                   </option>
                 ))}
               </select>
             </label>
-          ) : (
-            <span className="px-2 py-1 rounded bg-violet-950/60 border border-violet-500/30 text-[11px] font-mono text-violet-300">
-              {backendOnline === false ? 'NO CASES (API offline)' : 'LOADING CASES…'}
-            </span>
-          )}
-          <button
-            onClick={handleStartSimulation}
-            disabled={running || !selectedCaseId}
-            className={`px-3 py-1 rounded text-[11px] font-bold tracking-wider transition disabled:opacity-40 disabled:cursor-not-allowed ${
-              running
-                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
-                : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/30'
-            }`}
-            title="Run the multi-agent pipeline on the selected case"
-          >
-            {running ? 'RUNNING…' : 'RUN'}
-          </button>
+          </div>
         </div>
       </header>
 
-      {/* Mobile tab strip */}
-      <div className="xl:hidden flex items-center gap-1 px-2 py-1.5 border-b border-slate-800 bg-[#0B101B] overflow-x-auto shrink-0">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-2.5 py-1 rounded text-[11px] whitespace-nowrap transition ${
-              activeTab === tab
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/40'
-                : 'text-slate-400 border border-transparent hover:text-slate-200'
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'Simulation Map' && (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
-          {/* LEFT SIDEBAR: AGENT SWARM STATUS & ACTIVITY */}
-          <section className="lg:col-span-3 flex flex-col gap-2.5 overflow-y-auto pr-0.5">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 flex items-center justify-between">
-              <span>Agent Swarm Status &amp; Activity</span>
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-            </div>
-
-            {agents.map((agent) => {
-              const isSelected = selectedAgentId === agent.id;
-              const isCurrent = activeAgentId === agent.id;
-              return (
-                <div
-                  key={agent.id}
-                  onClick={() => {
-                    // Selecting an agent only highlights/filters — it never
-                    // moves the camera (camera motion is explicit only).
-                    setSelectedAgentId(agent.id);
-                  }}
-                  className={`p-3 rounded-xl bg-[#0E1422]/90 border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-cyan-400 ring-1 ring-cyan-400/40 bg-slate-900'
-                      : isCurrent
-                        ? `${agent.accentClass} shadow-lg`
-                        : 'border-slate-800/90 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-950 border"
-                        style={{ borderColor: `${agent.colorHex}55` }}
-                      >
-                        {renderAgentIcon(agent.id, agent.colorHex)}
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold tracking-wide text-white">
-                          {agent.title}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400">
-                          {agent.metricSummary}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border"
-                      style={{ color: agent.colorHex, borderColor: `${agent.colorHex}44` }}
-                    >
-                      {agent.status}
-                    </span>
-                  </div>
-
-                  <p className="text-[11px] text-slate-300 leading-snug mb-2">
-                    {agent.roleSubtitle}
-                  </p>
-
-                  {/* Glowing Progress Bar */}
-                  <div className="w-full h-1.5 rounded-full bg-slate-950 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${agent.progress}%`,
-                        backgroundColor: agent.colorHex,
-                        boxShadow: `0 0 10px ${agent.colorHex}`,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-
-          {/* CENTER VIEWPORT: 3D / 2.5D AGENT SIMULATION WORKSPACE */}
-          <section className="lg:col-span-6 flex flex-col gap-2.5 overflow-hidden">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                3D / 2.5D Agent Simulation Workspace — Active Episode
-              </span>
-              <span className="text-[10px] font-mono text-cyan-400">
-                {selectedAgentId
-                  ? `FOCUS: ${selectedAgentId.toUpperCase()}_BOT`
-                  : 'ORBIT: FREE'}
-              </span>
-            </div>
-
-            <AgentSimulation3D
-              agents={agents}
-              activeAgentId={activeAgentId}
-              selectedAgentId={selectedAgentId}
-              isPlaying={isPlaying}
-              speed={speed}
-              cameraPreset={cameraPreset}
-              hasStarted={hasStarted}
-              isMuted={isMuted}
-              onSelectAgent={(id) => {
-                // Selection never forces a camera move (explicit camera
-                // buttons only) — fixes the jumping-camera complaint.
-                setSelectedAgentId(id);
-              }}
-              onTogglePlay={() => setIsPlaying((p) => !p)}
-              onStartSimulation={handleStartSimulation}
-              onChangeSpeed={setSpeed}
-              onChangePreset={setCameraPreset}
-              onToggleMute={() => setIsMuted((m) => !m)}
-              onFps={setFps}
+      {/* MAIN */}
+      <main className="mx-auto w-full max-w-[1240px] flex-1 px-6 py-8">
+        {view === 'overview' && (
+          <div className="space-y-8">
+            <PageHeading
+              title="Check a voice recording"
+              subtitle="Choose one recording, start the check, and your AI team will explain the result in plain words."
             />
 
-            {/* Bottom Requirement & Guardrail Checklist Strip */}
-            <div className="px-3 py-2 rounded-xl bg-[#0E1422] border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 min-h-[38px]">
-              {requirements.length === 0 ? (
-                <span className="text-[11px] text-slate-500 font-mono">
-                  {running
-                    ? 'PIPELINE RUNNING — waiting for agent events…'
-                    : 'Requirement gate — start the backend (uvicorn) to load live status'}
-                </span>
-              ) : (
-                requirements.map((req) => (
-                  <div key={req.id} className="flex items-center gap-1.5 text-[11px] text-slate-300">
-                    {req.passed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <span className="w-3.5 h-3.5 rounded-full border border-amber-400/70 shrink-0 inline-block" />
-                    )}
-                    <span className={req.passed ? '' : 'text-amber-200/90'}>{req.label}</span>
-                  </div>
-                ))
+            {/* Controls */}
+            <div className="flex flex-wrap items-end gap-4">
+              <label className="flex min-w-[280px] flex-1 flex-col gap-2 text-sm text-slate-300 sm:max-w-md">
+                Recording
+                <select
+                  value={selectedCaseId ?? ''}
+                  onChange={(e) => setSelectedCaseId(e.target.value || null)}
+                  disabled={caseOptions.length === 0}
+                  className="h-11 w-full cursor-pointer rounded-xl border border-slate-700 bg-[#0E1422] px-3 text-[15px] text-slate-100 outline-none focus:border-cyan-400/60 disabled:opacity-50"
+                >
+                  {caseOptions.length === 0 && (
+                    <option value="">
+                      {backendOnline === false ? 'No recordings (server offline)' : 'Loading recordings…'}
+                    </option>
+                  )}
+                  {caseOptions.map((c) => (
+                    <option key={c.case_id} value={c.case_id} className="bg-slate-900">
+                      {c.recording_id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={handleStartSimulation}
+                disabled={running || !selectedCaseId}
+                className="h-11 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 px-8 text-[15px] font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {running ? 'Checking…' : 'Start check'}
+              </button>
+            </div>
+
+            {/* 3-step strip */}
+            <ol className="grid gap-3 sm:grid-cols-3">
+              {['Choose a recording', 'Press Start check', 'Read the result and ask questions'].map(
+                (step, i) => (
+                  <li
+                    key={step}
+                    className="flex items-center gap-3 rounded-xl border border-slate-800 bg-[#0B101B] px-4 py-3"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-cyan-400/30 bg-cyan-500/15 text-sm font-bold text-cyan-300">
+                      {i + 1}
+                    </span>
+                    <span className="text-sm text-slate-300">{step}</span>
+                  </li>
+                ),
               )}
-            </div>
-          </section>
+            </ol>
 
-          {/* RIGHT SIDEBAR: DIAGNOSTIC METRICS & REAL-TIME TRACE */}
-          <section className="lg:col-span-3 flex flex-col gap-2.5 overflow-y-auto pl-0.5">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
-              Diagnostic Metrics &amp; Real-Time Trace
-            </div>
+            {/* HERO: scene + result */}
+            <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+              <Card className="flex flex-col !p-4">
+                <div className="mb-3 flex items-center justify-between gap-3 px-2">
+                  <h2 className="text-lg font-semibold text-white">Live view</h2>
+                  <span className="text-sm text-slate-500">
+                    {running ? 'The team is working' : hasStarted ? 'Last check finished' : 'Ready to start'}
+                  </span>
+                </div>
+                <div className="h-[500px] min-h-[380px] flex-1 overflow-hidden rounded-xl">
+                  <AgentSimulation3D
+                    agents={agents}
+                    activeAgentId={activeAgentId}
+                    selectedAgentId={selectedAgentId}
+                    isPlaying={true}
+                    speed={1}
+                    cameraPreset={cameraPreset}
+                    onSelectAgent={(id) => setSelectedAgentId(id)}
+                    onChangePreset={setCameraPreset}
+                    onFps={setFps}
+                  />
+                </div>
+              </Card>
 
-            {/* Risk Gauge & Acoustic Telemetry Card */}
-            <div className="p-3.5 rounded-xl bg-[#0E1422] border border-slate-800/90">
-              <div className="flex items-center gap-4">
-                {/* SVG Gradient Arc Gauge */}
-                <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-                  <svg className="w-full h-full -rotate-[225deg]" viewBox="0 0 128 128">
-                    <defs>
-                      <linearGradient id="riskGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#00E5FF" />
-                        <stop offset="55%" stopColor="#F59E0B" />
-                        <stop offset="100%" stopColor="#F43F5E" />
-                      </linearGradient>
-                    </defs>
-                    <circle
-                      cx="64"
-                      cy="64"
-                      r={radius}
-                      fill="none"
-                      stroke="#1E293B"
-                      strokeWidth="10"
-                      strokeDasharray={strokeDasharray}
-                      strokeLinecap="round"
-                    />
-                    <circle
-                      cx="64"
-                      cy="64"
-                      r={radius}
-                      fill="none"
-                      stroke="url(#riskGrad)"
-                      strokeWidth="10"
-                      strokeDasharray={`${filledLength} ${circumference}`}
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-xl font-extrabold text-white">
-                      {metrics.riskProbability != null
-                        ? `${metrics.riskProbability.toFixed(1)}%`
-                        : '—'}
-                    </span>
-                    <span className="text-[8px] font-mono text-slate-400 mt-0.5">
-                      {metrics.riskProbability != null ? 'PD PROB' : 'NO RUN'}
-                    </span>
+              {/* RESULT CARD */}
+              <Card title="Result" className="flex flex-col">
+                <div className="flex items-center gap-5">
+                  <div className="relative flex h-32 w-32 shrink-0 items-center justify-center">
+                    <svg className="h-full w-full -rotate-[225deg]" viewBox="0 0 128 128">
+                      <defs>
+                        <linearGradient id="riskGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                          <stop offset="0%" stopColor="#00E5FF" />
+                          <stop offset="55%" stopColor="#F59E0B" />
+                          <stop offset="100%" stopColor="#F43F5E" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={radius}
+                        fill="none"
+                        stroke="#1E293B"
+                        strokeWidth="10"
+                        strokeDasharray={strokeDasharray}
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={radius}
+                        fill="none"
+                        stroke="url(#riskGrad)"
+                        strokeWidth="10"
+                        strokeDasharray={`${filledLength} ${circumference}`}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-xl font-extrabold text-white">{riskWord ?? '—'}</span>
+                      <span className="mt-0.5 text-[10px] text-slate-400">risk level</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-lg font-semibold leading-snug text-white">{resultHeadline}</div>
+                    {hasStarted && !running && (
+                      <div className="mt-1 text-sm text-slate-400">Recording {recordingName}</div>
+                    )}
                   </div>
                 </div>
 
-                <div>
-                  <div className="text-xs font-bold tracking-wide text-white">
-                    {metrics.riskLabel}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-1 leading-snug">
-                    {metrics.riskSubtext}
-                  </div>
+                <ul className="mt-5 space-y-2 text-[15px] leading-relaxed text-slate-300">
+                  {resultSentences.map((s) => (
+                    <li key={s} className="flex gap-2">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-600" />
+                      {s}
+                    </li>
+                  ))}
+                </ul>
+
+                <button
+                  onClick={handleDownloadReport}
+                  disabled={!hasStarted}
+                  className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4" />
+                  Download report
+                </button>
+              </Card>
+            </div>
+
+            {/* Team + quick ask */}
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card title="Your AI team">
+                <div className="divide-y divide-slate-800/70">
+                  {TEAM.map((member) => {
+                    const agent = agents.find((a) => a.id === member.id);
+                    const status = plainStatus(agent?.status ?? 'IDLE');
+                    const progress = agent?.progress ?? 0;
+                    return (
+                      <div key={member.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: member.color, boxShadow: `0 0 8px ${member.color}88` }}
+                        />
+                        <div className="w-40 shrink-0">
+                          <div className="text-[15px] font-medium text-slate-100">{member.name}</div>
+                          <div className="text-xs text-slate-500">{member.what}</div>
+                        </div>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-900">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${progress}%`, backgroundColor: member.color }}
+                          />
+                        </div>
+                        <div
+                          className="w-16 shrink-0 text-right text-sm"
+                          style={{ color: status === 'Working' ? member.color : undefined }}
+                        >
+                          {status}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
 
-              {/* Real biomarker values cited by the last run (no invented numbers) */}
-              <div className="grid grid-cols-2 gap-2 mt-3">
-                {citedEntries.length === 0 ? (
-                  <div className="col-span-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-500 leading-snug">
-                    No biomarkers cited yet — run a case to see the real feature
-                    values the model actually used.
-                  </div>
-                ) : (
-                  citedEntries.map(([k, v]) => (
-                    <div key={k} className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-                      <div
-                        className="text-[9px] text-slate-400 uppercase truncate"
-                        title={k}
-                      >
-                        {k}
-                      </div>
-                      <div className="text-xs font-bold font-mono text-cyan-300 mt-0.5">
-                        {v}
-                      </div>
+                {/* Experts dropdown: metrics, raw trace, export */}
+                <details className="group mt-4 rounded-xl border border-slate-800 bg-[#0B101B]">
+                  <summary className="flex h-11 cursor-pointer list-none items-center justify-between px-4 text-sm text-slate-400 transition hover:text-slate-200">
+                    More details for experts
+                    <span className="text-xs text-slate-500 group-open:hidden">Open</span>
+                    <span className="hidden text-xs text-slate-500 group-open:inline">Close</span>
+                  </summary>
+                  <div className="space-y-4 border-t border-slate-800 p-4">
+                    <div className="text-xs text-slate-500">
+                      {TEAM.map((m) => `${m.name} = ${TECHNICAL_NAMES[m.id]}`).join(' · ')}
                     </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Episodic Agent Reasoning Trace */}
-            <div className="flex-1 p-3 rounded-xl bg-[#0E1422] border border-slate-800/90 flex flex-col min-h-[180px] overflow-hidden">
-              <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2 flex items-center justify-between">
-                <span>Episodic Agent Reasoning Trace</span>
-                {selectedAgentId && (
-                  <button
-                    onClick={() => setSelectedAgentId(null)}
-                    className="text-cyan-400 hover:text-cyan-300 normal-case"
-                  >
-                    show all
-                  </button>
-                )}
-              </div>
-              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                {visibleFeed.length === 0 && (
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-[11px] text-slate-500 leading-snug">
-                    No reasoning events yet. Press <span className="text-cyan-400 font-bold">RUN</span> in
-                    the header — every step (observe, RAG, reasoning, critic,
-                    loop stop) streams here live.
-                  </div>
-                )}
-                {visibleFeed.map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedAgentId(item.agentId)}
-                    className={`p-2 rounded-lg bg-slate-950/90 border border-slate-800/80 border-l-2 ${
-                      traceBorderColor[item.agentId]
-                    } cursor-pointer hover:bg-slate-900 transition`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-0.5">
-                      <span className="font-semibold text-slate-200">{item.agentLabel}</span>
-                      <span>[{item.timestamp}]</span>
+                    <div>
+                      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Voice measurements used
+                      </div>
+                      {citedEntries.length === 0 ? (
+                        <div className="text-xs text-slate-500">None yet — run a check first.</div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {citedEntries.map(([k, v]) => (
+                            <div key={k} className="rounded-lg border border-slate-800 bg-slate-950 p-2">
+                              <div className="truncate text-[10px] uppercase text-slate-500" title={k}>
+                                {k}
+                              </div>
+                              <div className="mt-0.5 font-mono text-xs font-bold text-cyan-300">{v}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">{item.message}</p>
+                    <div>
+                      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Latest steps
+                      </div>
+                      <TraceList feed={feed} limit={6} />
+                    </div>
+                    <button
+                      onClick={handleExportEhr}
+                      className="h-11 w-full rounded-xl border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-white"
+                    >
+                      Export raw data (JSON)
+                    </button>
                   </div>
-                ))}
-              </div>
-            </div>
+                </details>
+              </Card>
 
-            {/* Primary & Secondary Action Buttons */}
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => setReportModalOpen(true)}
-                className="w-full py-2.5 px-4 rounded-xl font-bold text-xs tracking-wider text-white bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 hover:brightness-110 transition shadow-[0_0_20px_rgba(56,189,248,0.25)] flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                GENERATE CLINICAL REPORT
-              </button>
-              <button
-                onClick={handleExportEhr}
-                className="w-full py-2 px-4 rounded-xl font-semibold text-xs tracking-wider text-slate-300 bg-slate-900 border border-slate-700 hover:border-cyan-400/50 hover:text-white transition flex items-center justify-center gap-2"
-              >
-                <Download className="w-3.5 h-3.5" />
-                EXPORT EHR DATA
-              </button>
-            </div>
-          </section>
-        </main>
-      )}
-
-      {activeTab === 'Multi-Agent Bus' && (
-        <main className="flex-1 p-3 overflow-hidden">
-          <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Multi-Agent Message Bus — live SSE stream</span>
-              <span className="text-[10px] font-mono text-cyan-400">
-                {messages.length} message(s)
-              </span>
-            </div>
-            <div className="flex-1 overflow-y-auto pr-1">
-              <MessageLog messages={messages} />
+              <Card title="Ask a question">
+                <AskPanel
+                  caseId={selectedCaseId}
+                  caseRunning={running}
+                  compact
+                  onOpenFull={() => setView('ask')}
+                />
+              </Card>
             </div>
           </div>
-        </main>
-      )}
+        )}
 
-      {activeTab === 'Memory & Replay' && (
-        <main className="flex-1 p-3 overflow-y-auto">
-          <div className="max-w-6xl mx-auto w-full space-y-3">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1">
-              Loops, adaptation &amp; requirement gates — live from logs/events.jsonl
-            </div>
-            <RequirementTracker refreshToken={eventTick} />
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
-              Three-layer memory — live from GET /api/memory
-            </div>
-            <MemoryPanels />
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase px-1 pt-1">
-              Replay — reflection reports from past sessions
-            </div>
+        {view === 'past' && (
+          <div className="space-y-6">
+            <PageHeading
+              title="Past results"
+              subtitle="Reports written by the Writer in earlier sessions, saved for replay."
+            />
             <ReplayPanel />
           </div>
-        </main>
-      )}
+        )}
 
-      {activeTab === 'Ask & Explain' && (
-        <main className="flex-1 p-3 overflow-y-auto">
-          <div className="max-w-3xl mx-auto w-full">
-            <AskPanel caseId={selectedCaseId} caseRunning={running} />
+        {view === 'ask' && (
+          <div className="space-y-6">
+            <PageHeading
+              title="Ask a question"
+              subtitle="Ask about voice signs, the AI team, or the recording you selected."
+            />
+            <Card>
+              <AskPanel caseId={selectedCaseId} caseRunning={running} />
+            </Card>
           </div>
-        </main>
-      )}
+        )}
 
-      {activeTab === 'Reasoning Logs' && (
-        <main className="flex-1 p-3 overflow-hidden">
-          <div className="h-full rounded-xl bg-[#0E1422] border border-slate-800/90 p-4 overflow-hidden flex flex-col">
-            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-3 flex items-center justify-between">
-              <span>Reasoning timeline — tagged events from logs/events.jsonl</span>
-              <span className="text-[10px] font-mono text-cyan-400">{feed.length} entries</span>
-            </div>
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {feed.length === 0 && (
-                <div className="p-4 rounded-lg bg-slate-950/70 border border-dashed border-slate-700 text-xs text-slate-500 leading-relaxed">
-                  The timeline is empty because nothing has run yet. Press{' '}
-                  <span className="text-cyan-400 font-bold">RUN</span> in the header:
-                  every OBSERVE / RAG / REASON / LOOP / STOP / REFLECTION event
-                  appears here in order, with its agent and log id — this is the
-                  assignment&apos;s timeline view.
-                </div>
-              )}
-              {feed.map((item) => (
-                <div
-                  key={item.id}
-                  className={`p-2.5 rounded-lg bg-slate-950/90 border border-slate-800/80 border-l-2 ${
-                    traceBorderColor[item.agentId]
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-0.5">
-                    <span className="font-semibold text-slate-200">{item.agentLabel}</span>
-                    <span>[{item.timestamp}]</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-snug font-mono">
-                    {item.message}
-                  </p>
+        {view === 'performance' && (
+          <div className="space-y-6">
+            <PageHeading
+              title="Performance report"
+              subtitle="How each reasoning method scored on the test recordings."
+            />
+            <PageEvaluation />
+          </div>
+        )}
+
+        {view === 'technical' && (
+          <div className="space-y-6">
+            <PageHeading
+              title="Technical details"
+              subtitle="Live messages, reasoning steps, requirement checks and memory."
+            />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { k: 'Connection', v: backendOnline === false ? 'Offline' : 'Connected' },
+                { k: 'Answer style', v: mock ? 'Sample (no key)' : 'Live AI' },
+                { k: 'Messages', v: String(metrics.busMessages) },
+                { k: 'View rate', v: `${fps} fps` },
+              ].map((s) => (
+                <div key={s.k} className="rounded-2xl border border-slate-800 bg-[#0E1422] p-4">
+                  <div className="text-xs uppercase tracking-wide text-slate-500">{s.k}</div>
+                  <div className="mt-1 text-lg font-semibold text-slate-100">{s.v}</div>
                 </div>
               ))}
             </div>
-          </div>
-        </main>
-      )}
 
-      {activeTab === 'Evaluation Reports' && (
-        <main className="flex-1 p-3 overflow-y-auto">
-          <PageEvaluation />
-        </main>
-      )}
-
-      {/* CLINICAL REPORT PREVIEW MODAL */}
-      {reportModalOpen && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-xl rounded-2xl bg-[#0E1422] border border-cyan-500/40 p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
-              <div className="text-sm font-bold text-cyan-300">
-                Clinical Evaluation Report — {metrics.patientId}
+            <Card title="Messages between the AI team">
+              <div className="h-[380px]">
+                <MessageLog messages={messages} />
               </div>
-              <button
-                onClick={() => setReportModalOpen(false)}
-                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <pre className="whitespace-pre-wrap text-xs font-mono text-slate-200 bg-slate-950 p-4 rounded-xl border border-slate-800 leading-relaxed max-h-[60vh] overflow-y-auto">
-              {reportText}
-            </pre>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => setReportModalOpen(false)}
-                className="px-4 py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
-              >
-                Close
-              </button>
-            </div>
+            </Card>
+
+            <Card title="Reasoning timeline">
+              <TraceList feed={feed} />
+            </Card>
+
+            <Card title="Requirement checks">
+              <RequirementTracker refreshToken={eventTick} />
+            </Card>
+
+            <Card title="Memory">
+              <MemoryPanels />
+            </Card>
           </div>
+        )}
+      </main>
+
+      {/* FOOTER */}
+      <footer className="border-t border-slate-800/70">
+        <div className="mx-auto max-w-[1240px] px-6 py-6 text-center text-sm text-slate-500">
+          Research prototype for decision support. Not a medical device.
         </div>
-      )}
+      </footer>
     </div>
   );
 }
