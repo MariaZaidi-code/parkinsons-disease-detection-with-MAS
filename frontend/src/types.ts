@@ -102,6 +102,12 @@ export type DiagnosticMetrics = {
   cited: Record<string, number>;
   busMessages: number;
   accuracyPct: number | null;
+  /** Honest labeling: which provider produced the result. */
+  provider: string | null;
+  /** True when a fallback/mock produced this instead of a live provider. */
+  fallback_used: boolean;
+  /** Human-readable reason (e.g. "gemini 429"). */
+  reason: string | null;
 };
 
 export type AskResponse = {

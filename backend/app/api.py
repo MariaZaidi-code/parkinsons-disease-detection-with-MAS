@@ -19,7 +19,7 @@ from .core.cancel import cancel_token
 from .core.shared_state import state
 from .core.message_bus import bus
 from .core.memory import memory
-from .core.llm import llm
+from .core.llm import llm, bind_cancel
 from .core.rag import rag
 from .core.policy import policy
 from .core.events import event_logger
@@ -31,6 +31,9 @@ from .ml.ml_agent import ml_agent
 
 
 app = FastAPI(title="parkinsons-mas", version="0.1.0")
+
+# Wire the cancellation token into the LLM client so retries/backoff honour it.
+bind_cancel(lambda: cancel_token.is_set())
 
 app.add_middleware(
     CORSMiddleware,
@@ -56,7 +59,7 @@ def health():
 
 @app.get("/api/llm/status")
 def llm_status(probe: int = 1):
-    """LLM readiness: mode/model plus one tiny JSON probe (latency + JSON validity).
+    """LLM readiness: provider chain, cooldown state, cache, last-run fallback.
 
     Use ``?probe=0`` for a cheap config-only poll (no network call).
     """
@@ -68,8 +71,15 @@ def llm_status(probe: int = 1):
         "timeout_s": settings.llm_timeout_s,
         "max_retries": settings.llm_max_retries,
         "json_mode": settings.llm_json_mode,
+        "provider_chain": settings.llm_provider_chain,
+        "providers": llm.provider_status(),
+        "cache_on": llm.cache_enabled(),
+        "cache_size": llm.cache_size(),
         "counts": llm.counts(),
         "recent": llm.recent(5),
+        "last_provider": llm.last_provider(),
+        "last_fallback": llm.last_fallback(),
+        "last_reason": llm.last_reason(),
     }
     if probe:
         out["probe"] = llm.probe()

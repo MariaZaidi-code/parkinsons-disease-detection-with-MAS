@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { Activity, Download } from 'lucide-react';
+import { Activity, Download, AlertTriangle, RefreshCw } from 'lucide-react';
 import {
   AgentId,
   AgentInfo,
@@ -16,7 +16,9 @@ import {
   getCases,
   getHealth,
   getResults,
+  getLLMStatus,
   connectSSE,
+  RunError,
 } from './api';
 import MessageLog from './components/MessageLog';
 import RequirementTracker from './components/RequirementTracker';
@@ -214,6 +216,9 @@ export function App() {
     cited: {},
     busMessages: 0,
     accuracyPct: null,
+    provider: null,
+    fallback_used: false,
+    reason: null,
   });
 
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId | null>(null);
@@ -224,6 +229,12 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [caseOptions, setCaseOptions] = useState<CaseItem[]>([]);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [runError, setRunError] = useState<{ kind: string; message: string; onRetry: () => void } | null>(null);
+  const [fallbackInfo, setFallbackInfo] = useState<{ provider: string | null; fallback_used: boolean; reason: string | null }>({
+    provider: null,
+    fallback_used: false,
+    reason: null,
+  });
   const seenMsgIds = useRef<Set<string>>(new Set());
 
   // Case list for the Recording dropdown (GET /api/cases)
@@ -270,6 +281,28 @@ export function App() {
         /* backend offline */
       }
     })();
+  }, []);
+
+  // Poll LLM status for provider/cooldown/fallback info (cheap, probe=0).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await getLLMStatus(0);
+        if (cancelled) return;
+        setFallbackInfo({
+          provider: st.last_provider ?? null,
+          fallback_used: Boolean(st.last_fallback),
+          reason: st.last_reason ?? null,
+        });
+      } catch {
+        /* status endpoint unavailable — keep previous values */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // SSE: bus messages + live reasoning feed + agent activity
@@ -348,11 +381,27 @@ export function App() {
     if (running || !selectedCaseId) return;
     setHasStarted(true);
     setRunning(true);
+    setRunError(null);
     setReportText(DEFAULT_REPORT);
     try {
       const live = await triggerBackendRun('tot', selectedCaseId);
       if (live) {
         setMetrics((m) => ({ ...m, ...live.metrics }));
+        // Fetch honest provider/fallback info from the backend after the run.
+        try {
+          const st = await getLLMStatus(0);
+          setFallbackInfo({
+            provider: st.last_provider ?? null,
+            fallback_used: Boolean(st.last_fallback),
+            reason: st.last_reason ?? null,
+          });
+        } catch {
+          setFallbackInfo({
+            provider: live.metrics.provider ?? null,
+            fallback_used: Boolean(live.metrics.fallback_used),
+            reason: live.metrics.reason ?? null,
+          });
+        }
         if (live.traces.length > 0) setFeed(live.traces);
         setReportText(live.reportMarkdown);
         setAgents((prev) => prev.map((a) => ({ ...a, progress: 100, status: 'READY' as const })));
@@ -370,6 +419,32 @@ export function App() {
           ].slice(0, 60),
         );
       }
+    } catch (exc: any) {
+      if (exc instanceof RunError) {
+        setRunError({
+          kind: exc.kind,
+          message: exc.message,
+          onRetry: () => handleStartSimulation(),
+        });
+      } else {
+        setRunError({
+          kind: "unknown",
+          message: String(exc?.message ?? "The check could not be completed. Please try again."),
+          onRetry: () => handleStartSimulation(),
+        });
+      }
+      setFeed((prev) =>
+        [
+          {
+            id: `run-${Date.now()}`,
+            timestamp: clockNow(),
+            agentId: 'diagnosis' as const,
+            agentLabel: 'Multi-Agent Swarm',
+            message: `Run did not complete: ${exc?.message ?? "unknown error"}`,
+          },
+          ...prev,
+        ].slice(0, 60),
+      );
     } finally {
       setRunning(false);
     }
@@ -514,6 +589,34 @@ export function App() {
               </button>
             </div>
 
+            {/* Friendly error card (shown only when a run fails) */}
+            {runError && (
+              <Card className="flex flex-col">
+                <div className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4">
+                  <span className="mt-0.5 h-5 w-5 shrink-0 text-rose-400">
+                    <AlertTriangle />
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold text-rose-200">
+                      {runError.kind === "service_busy"
+                        ? "The AI service is busy right now."
+                        : runError.kind === "unreachable"
+                          ? "Backend unreachable."
+                          : "Something went wrong."}
+                    </div>
+                    <div className="mt-1 text-sm text-rose-100">{runError.message}</div>
+                  </div>
+                </div>
+                <button
+                  onClick={runError.onRetry}
+                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-white"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Try again
+                </button>
+              </Card>
+            )}
+
             {/* 3-step strip */}
             <ol className="grid gap-3 sm:grid-cols-3">
               {['Choose a recording', 'Press Start check', 'Read the result and ask questions'].map(
@@ -609,6 +712,28 @@ export function App() {
                     </li>
                   ))}
                 </ul>
+
+                {/* Honest fallback / demo-mode note */}
+                {hasStarted && !running && fallbackInfo.provider && (
+                  <div className="mt-4 rounded-lg border border-slate-700/60 bg-slate-900/60 p-3">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 h-4 w-4 shrink-0">
+                        {fallbackInfo.provider === "mock" ? (
+                          <span className="text-amber-400">⚠</span>
+                        ) : (
+                          <span className="text-cyan-400">🔄</span>
+                        )}
+                      </span>
+                      <div className="text-xs leading-relaxed">
+                        {fallbackInfo.provider === "mock"
+                          ? <span className="text-amber-300">Demo mode: sample answers, not a live AI model.</span>
+                          : fallbackInfo.fallback_used
+                            ? <span className="text-cyan-300">Answered by a backup helper.{fallbackInfo.reason ? ` ({fallbackInfo.reason}).` : ""}</span>
+                            : <span className="text-emerald-300">Answered by the live AI model.</span>}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   onClick={handleDownloadReport}

@@ -16,6 +16,20 @@ class Settings(BaseModel):
     llm_max_tokens: int = Field(default=512, alias="LLM_MAX_TOKENS")
     llm_cache_dir: str = Field(default=".llm_cache", alias="LLM_CACHE_DIR")
 
+    # Provider chain: e.g. "gemini,groq,mock". "mock" is always the final safety net.
+    llm_provider_chain: str = Field(default="gemini,groq,mock", alias="LLM_PROVIDER_CHAIN")
+
+    # Groq provider (OpenAI-compatible)
+    groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
+    groq_base_url: str = Field(default="https://api.groq.com/openai/v1", alias="GROQ_BASE_URL")
+    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+
+    # In-memory response cache (on|off). Never caches mock/fallback as real.
+    llm_cache: str = Field(default="on", alias="LLM_CACHE")
+
+    # Circuit breaker cooldown seconds after 429/repeated failures.
+    llm_cooldown_seconds: float = Field(default=60.0, alias="LLM_COOLDOWN_SECONDS")
+
     # Data / ML
     data_dir: str = Field(default="data", alias="DATA_DIR")
     models_dir: str = Field(default="models", alias="MODELS_DIR")

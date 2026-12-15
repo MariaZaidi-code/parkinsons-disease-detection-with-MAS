@@ -117,6 +117,10 @@ class LLMResult(BaseModel):
     tokens_out: int = 0
     latency_s: float = 0.0
     cached: bool = False
+    # Optional honest-labeling fields (additive, defaults preserve old behavior).
+    provider: Optional[str] = Field(default=None, description="Provider that produced this result (gemini/groq/mock/fallback)")
+    fallback_used: Optional[bool] = Field(default=None, description="True when a fallback/mock produced this instead of the requested live provider")
+    reason: Optional[str] = Field(default=None, description="Why this provider/mode was used (e.g. 'gemini 429', 'groq unavailable')")
 
 
 class RunResult(BaseModel):

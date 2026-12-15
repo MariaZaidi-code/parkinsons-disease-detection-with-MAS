@@ -7,6 +7,9 @@ contract (`backend/app/core/contract.py`). Everything else is unchanged.
 |--------|-------|-----------|----------|
 | Added optional field to `DiagnosisResult` | `critic_approved: bool = True` | The critic revision loop can end at `max_revisions` without approval; callers (API/UI/report) must be able to flag such answers instead of presenting them as verified. Defaults to `True`, so no existing construction site or test changes behaviour. | Yes (optional field only, default-preserving) |
 | Added optional field to `RunResult` | `fallback_used: bool = False` | Every reasoning method must surface when a deterministic fallback decided the answer instead of the LLM (transport failure, schema-invalid output). Eval aggregates it as `fallback_rate`; the UI can show it. Defaults to `False`, so existing constructions and tests are unaffected. | Yes (optional field only, default-preserving) |
+| Added optional fields to `LLMResult` | `provider: Optional[str] = None` | Records which provider (gemini/groq/mock/fallback) produced the LLM response. | Yes (optional field only, default-preserving) |
+| Added optional fields to `LLMResult` | `fallback_used: Optional[bool] = None` | True when a fallback/mock produced this instead of the requested live provider. | Yes (optional field only, default-preserving) |
+| Added optional fields to `LLMResult` | `reason: Optional[str] = None` | Why this provider/mode was used (e.g. "gemini 429", "all real providers unavailable"). | Yes (optional field only, default-preserving) |
 
 ## Scaffold and workflow deviations
 
